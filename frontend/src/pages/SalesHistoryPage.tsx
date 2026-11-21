@@ -278,16 +278,12 @@ export const SalesHistoryPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto pb-2">
-      {/* Unified Midnight Mist Liquid Glass Sales & Invoices Terminal */}
-      <div className="rounded-[26px] bg-gradient-to-b from-[rgba(55,70,80,0.68)] via-[rgba(41,52,61,0.58)] to-[#080B10]/95 border border-white/[0.16] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.95),0_0_40px_-5px_rgba(94,234,212,0.12)] relative overflow-hidden backdrop-blur-2xl">
-        {/* Ambient diffuse highlights */}
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-gradient-to-br from-[#5EEAD4]/14 to-transparent rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-1/2 -right-24 w-72 h-72 bg-gradient-to-tl from-[#7DD3FC]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
-
+      {/* Sales & Invoices Terminal */}
+      <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl">
         {/* 1. Terminal Header & Primary Toolbar */}
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shadow-[0_0_12px_rgba(94,234,212,0.25)] shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -551,8 +547,8 @@ export const SalesHistoryPage: React.FC = () => {
                       <span
                         className={`absolute bottom-0 left-0 right-0 h-0.5 rounded-full ${
                           tab.key === "CANCELLED"
-                            ? "bg-[#FB7185] shadow-[0_0_8px_#FB7185]"
-                            : "bg-[#6EE7B7] shadow-[0_0_8px_#5EEAD4]"
+                            ? "bg-[#FB7185]"
+                            : "bg-[#6EE7B7]"
                         }`}
                       />
                     )}
@@ -619,7 +615,7 @@ export const SalesHistoryPage: React.FC = () => {
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-12 px-6 flex flex-col items-center justify-center text-center">
-              <div className="w-11 h-11 rounded-full bg-white/[0.04] border border-[#5EEAD4]/35 flex items-center justify-center text-[#6EE7B7] shadow-[0_0_20px_rgba(94,234,212,0.12)] mb-3">
+              <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-[#6EE7B7] mb-3">
                 <Receipt className="w-5 h-5" />
               </div>
               <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight">
@@ -627,20 +623,16 @@ export const SalesHistoryPage: React.FC = () => {
                   ? "No Invoices Match Active Filters"
                   : "No Sales Invoices Recorded"}
               </h3>
-              <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5 leading-relaxed">
+              <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5 mb-4 leading-relaxed">
                 {hasActiveFilters
                   ? "Adjust the search term, status tab, or tender filter to inspect matching POS bills."
                   : "Completed POS sales are permanently logged here with CGST/SGST tax splits and stock audit trails."}
               </p>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-white/[0.04] border border-white/[0.08] text-[#A1AEBB] mt-3.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#6EE7B7]" />
-                <span>Immutable Audited Ledger • Zero synthetic bills</span>
-              </div>
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold mt-4"
+                  className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
                 >
                   Reset Filters
                 </button>

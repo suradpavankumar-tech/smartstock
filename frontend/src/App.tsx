@@ -112,11 +112,9 @@ const MainLayout: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#080B10] text-[#F8FAFC] flex relative overflow-x-hidden selection:bg-[#5EEAD4]/30 selection:text-[#6EE7B7]">
-      {/* Living Ambient Midnight Mist Illumination Glow Orbs with Floating Motion */}
-      <div className="fixed top-0 left-0 w-[550px] h-[550px] bg-gradient-to-br from-[#5EEAD4]/18 via-[#6EE7B7]/10 to-transparent rounded-full blur-[130px] pointer-events-none -translate-x-1/3 -translate-y-1/3 z-0 animate-mist-1" />
-      <div className="fixed top-1/4 right-0 w-[450px] h-[450px] bg-gradient-to-br from-[#A78BFA]/15 via-[#7DD3FC]/10 to-transparent rounded-full blur-[120px] pointer-events-none translate-x-1/4 z-0 animate-mist-2" />
-      <div className="fixed bottom-0 left-1/3 w-[500px] h-[500px] bg-gradient-to-br from-[#7DD3FC]/14 via-[#5EEAD4]/10 to-transparent rounded-full blur-[130px] pointer-events-none translate-y-1/4 z-0 animate-mist-3" />
+    <div className="min-h-screen bg-[#080B10] text-[#F8FAFC] flex relative overflow-x-hidden selection:bg-[#5EEAD4]/20 selection:text-[#6EE7B7]">
+      {/* Subtle Top-Down Vignette Depth (Static, High Performance) */}
+      <div className="fixed top-0 inset-x-0 h-48 bg-gradient-to-b from-white/[0.02] to-transparent pointer-events-none z-0" />
 
       {/* Floating Sidebar Navigation (Apple visionOS/macOS Floating Dock for Desktop >=1024px) */}
       <Sidebar

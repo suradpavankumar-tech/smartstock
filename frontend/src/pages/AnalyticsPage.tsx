@@ -37,11 +37,11 @@ const formatCompactINR = (val: number): string => {
 };
 
 const CATEGORY_BAR_STYLES = [
-  "bg-[#5EEAD4] shadow-[0_0_10px_rgba(94,234,212,0.3)]",
-  "bg-[#7DD3FC] shadow-[0_0_10px_rgba(125,211,252,0.28)]",
-  "bg-[#A78BFA] shadow-[0_0_10px_rgba(167,139,250,0.28)]",
-  "bg-[#6EE7B7] shadow-[0_0_10px_rgba(110,231,183,0.28)]",
-  "bg-[#FBBF24] shadow-[0_0_10px_rgba(251,191,36,0.25)]",
+  "bg-[#5EEAD4]",
+  "bg-[#7DD3FC]",
+  "bg-[#A78BFA]",
+  "bg-[#6EE7B7]",
+  "bg-[#FBBF24]",
 ];
 
 const CATEGORY_DOT_STYLES = [
@@ -166,16 +166,12 @@ export const AnalyticsPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto pb-2">
-      {/* Unified Midnight Mist Liquid Glass Financial Analytics & P&L Terminal */}
-      <div className="rounded-[26px] bg-gradient-to-b from-[rgba(55,70,80,0.68)] via-[rgba(41,52,61,0.58)] to-[#080B10]/95 border border-white/[0.16] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.95),0_0_40px_-5px_rgba(94,234,212,0.12)] relative overflow-hidden backdrop-blur-2xl">
-        {/* Ambient diffuse highlights */}
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-gradient-to-br from-[#5EEAD4]/14 to-transparent rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-1/2 -right-24 w-72 h-72 bg-gradient-to-tl from-[#A78BFA]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
-
+      {/* Financial Analytics & P&L Terminal */}
+      <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl">
         {/* 1. Header & Period Underline Controls */}
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shadow-[0_0_12px_rgba(94,234,212,0.25)] shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
               <BarChart3 className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -229,7 +225,7 @@ export const AnalyticsPage: React.FC = () => {
                   >
                     {label}
                     {isActive && (
-                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full shadow-[0_0_8px_#5EEAD4]" />
+                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full" />
                     )}
                   </button>
                 );
@@ -280,22 +276,18 @@ export const AnalyticsPage: React.FC = () => {
             </button>
           </div>
         ) : !summary ? (
-          <div className="relative z-10 py-14 px-6 flex flex-col items-center justify-center text-center">
-            <div className="w-11 h-11 rounded-full bg-white/[0.04] border border-[#5EEAD4]/35 flex items-center justify-center text-[#6EE7B7] mb-3">
+          <div className="relative z-10 py-12 px-6 flex flex-col items-center justify-center text-center">
+            <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-[#6EE7B7] mb-3">
               <BarChart3 className="w-5 h-5" />
             </div>
             <h3 className="text-sm font-bold text-[#F8FAFC]">
               {isKn ? "ಯಾವುದೇ ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲ" : "No Financial Analytics Available"}
             </h3>
-            <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5">
+            <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5 leading-relaxed">
               {isKn
                 ? "ಪಿಒಎಸ್ ಕೌಂಟರ್‌ನಲ್ಲಿ ಮಾರಾಟ ಮತ್ತು ವೆಚ್ಚಗಳನ್ನು ದಾಖಲಿಸಿ ನಿಮ್ಮ ಅಂಗಡಿಯ ಲಾಭದ ವಿಶ್ಲೇಷಣೆಯನ್ನು ವೀಕ್ಷಿಸಿ."
                 : "Record customer sales at POS and operating expenses to generate audited financial analysis."}
             </p>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-white/[0.04] border border-white/[0.08] text-[#A1AEBB] mt-3.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#6EE7B7]" />
-              <span>Strict Real-Data Policy • Zero synthetic figures</span>
-            </div>
           </div>
         ) : (
           <div className="relative z-10">
@@ -713,8 +705,8 @@ export const AnalyticsPage: React.FC = () => {
                           <span
                             className={`absolute bottom-0 left-0 right-0 h-0.5 rounded-full ${
                               mode.key === "SALES"
-                                ? "bg-[#7DD3FC] shadow-[0_0_8px_#7DD3FC]"
-                                : "bg-[#6EE7B7] shadow-[0_0_8px_#5EEAD4]"
+                                ? "bg-[#7DD3FC]"
+                                : "bg-[#6EE7B7]"
                             }`}
                           />
                         )}
@@ -797,13 +789,13 @@ export const AnalyticsPage: React.FC = () => {
                                   {chartMode !== "PROFIT" && d.sales > 0 && (
                                     <div
                                       style={{ height: `${Math.max(salesHeight, 3)}%` }}
-                                      className="w-full max-w-[14px] rounded-t-sm bg-[#7DD3FC]/90 group-hover:bg-[#7DD3FC] shadow-[0_0_10px_rgba(125,211,252,0.28)] transition-all"
+                                      className="w-full max-w-[14px] rounded-t-sm bg-[#7DD3FC]/90 group-hover:bg-[#7DD3FC] transition-all"
                                     />
                                   )}
                                   {chartMode !== "SALES" && d.profit > 0 && (
                                     <div
                                       style={{ height: `${Math.max(profitHeight, 3)}%` }}
-                                      className="w-full max-w-[14px] rounded-t-sm bg-[#6EE7B7]/90 group-hover:bg-[#6EE7B7] shadow-[0_0_10px_rgba(110,231,183,0.28)] transition-all"
+                                      className="w-full max-w-[14px] rounded-t-sm bg-[#6EE7B7]/90 group-hover:bg-[#6EE7B7] transition-all"
                                     />
                                   )}
                                   {chartMode !== "SALES" && d.profit < 0 && (
@@ -845,13 +837,13 @@ export const AnalyticsPage: React.FC = () => {
                     <div className="flex items-center gap-5">
                       {chartMode !== "PROFIT" && (
                         <span className="inline-flex items-center gap-1.5 font-medium text-[#F8FAFC]">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-[#7DD3FC] shadow-[0_0_6px_rgba(125,211,252,0.45)]" />
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#7DD3FC]" />
                           {isKn ? "ನಿವ್ವಳ ಮಾರಾಟ (Revenue)" : "Net Revenue"}
                         </span>
                       )}
                       {chartMode !== "SALES" && (
                         <span className="inline-flex items-center gap-1.5 font-medium text-[#F8FAFC]">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-[#6EE7B7] shadow-[0_0_6px_rgba(110,231,183,0.45)]" />
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#6EE7B7]" />
                           {isKn ? "ಒಟ್ಟು ಲಾಭ (Gross Profit)" : "Gross Profit"}
                         </span>
                       )}

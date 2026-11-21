@@ -204,34 +204,30 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ onNavigateTab }) =
     : STARTER_PROMPTS.filter((p) => p.category === activeCategoryFilter);
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      {/* Gemini 3.8 Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 border border-indigo-900/50 p-6 md:p-8 text-white shadow-xl">
-        {/* Subtle decorative glow */}
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 -mb-20 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-
+    <div className="space-y-6 pb-2">
+      {/* Retail Reasoner Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] p-6 text-white shadow-sm">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow-sm">
-                <Sparkles className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/[0.08] border border-white/10 text-white shadow-sm">
+                <Sparkles className="w-3.5 h-3.5 text-[#6EE7B7]" />
                 Gemini 3.8 Retail Reasoner
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Store #1 Grounded (Zero Hallucination)
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Store Grounded
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono bg-white/10 text-slate-300">
                 Bilingual: EN + ಕನ್ನಡ
               </span>
             </div>
 
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white via-indigo-100 to-purple-200 bg-clip-text text-transparent">
+            <h1 className="text-2xl font-extrabold tracking-tight text-white">
               Ask Your Business Intelligence
             </h1>
-            <p className="text-sm text-indigo-200/80 max-w-2xl leading-relaxed">
-              Real-time natural language reasoning over your sales, profits, customer Khata books, inventory valuation, and supplier reorders. Guaranteed mathematically grounded in your verified SQLite store ledger.
+            <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
+              Real-time natural language reasoning over your sales, profits, customer Khata books, inventory valuation, and supplier reorders. Grounded in your verified store ledger.
             </p>
           </div>
 

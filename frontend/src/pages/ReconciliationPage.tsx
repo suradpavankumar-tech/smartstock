@@ -148,19 +148,23 @@ export const ReconciliationPage: React.FC = () => {
   const totalVarianceVal = sessionItems.reduce((sum, i) => sum + i.variance_value, 0);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6">
+    <div className="space-y-6 pb-2">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <ClipboardCheck className="w-6 h-6 text-brand-600 dark:text-brand-400" />
-            <span>{isKn ? "ದಾಸ್ತಾನು ಪರಿಶೀಲನೆ ಮತ್ತು ಸಮನ್ವಯ (Stock Reconciliation)" : "Physical Stock Reconciliation"}</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            {isKn
-              ? "ಅಂಗಡಿ ಶೆಲ್ಫ್‌ಗಳಲ್ಲಿರುವ ಭೌತಿಕ ಸ್ಟಾಕ್ ಎಣಿಕೆ, ನಷ್ಟ/ಹಾನಿ ಪತ್ತೆ ಮತ್ತು ಲೆಡ್ಜರ್ ಹೊಂದಾಣಿಕೆ"
-              : "Perform physical stocktakes, detect shrinkage/damage variances, and post audited ledger adjustments"}
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+            <ClipboardCheck className="w-4 h-4" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {isKn ? "ದಾಸ್ತಾನು ಪರಿಶೀಲನೆ ಮತ್ತು ಸಮನ್ವಯ (Stock Reconciliation)" : "Physical Stock Reconciliation"}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {isKn
+                ? "ಅಂಗಡಿ ಶೆಲ್ಫ್‌ಗಳಲ್ಲಿರುವ ಭೌತಿಕ ಸ್ಟಾಕ್ ಎಣಿಕೆ, ನಷ್ಟ/ಹಾನಿ ಪತ್ತೆ ಮತ್ತು ಲೆಡ್ಜರ್ ಹೊಂದಾಣಿಕೆ"
+                : "Perform physical stocktakes, detect shrinkage/damage variances, and post audited ledger adjustments"}
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-3">

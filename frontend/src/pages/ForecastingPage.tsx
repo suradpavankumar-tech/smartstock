@@ -104,14 +104,14 @@ export const ForecastingPage: React.FC<ForecastingPageProps> = ({ onNavigateTab 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-gradient-to-br from-indigo-500 to-brand-600 rounded-xl text-white shadow-md shadow-brand-500/20">
-              <BrainCircuit className="w-6 h-6" />
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+              <BrainCircuit className="w-4 h-4" />
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
                 {t("navForecasting")}
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 border border-brand-200 dark:border-brand-800">
+                <span className="text-[10.5px] font-mono font-medium px-2 py-0.5 rounded-md bg-white/[0.06] text-[#A1AEBB] border border-white/10">
                   Adaptive AI v2.0
                 </span>
               </h1>

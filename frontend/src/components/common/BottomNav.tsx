@@ -140,25 +140,25 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 isActive ? "text-[#6EE7B7]" : "text-[#A1AEBB] hover:text-[#F8FAFC]"
               }`}
             >
-              {/* Active pill background aura */}
+              {/* Active pill background */}
               <div
-                className={`relative flex items-center justify-center w-10 h-7 rounded-full transition-all duration-200 ${
+                className={`relative flex items-center justify-center w-10 h-7 rounded-full transition-all duration-150 ${
                   isActive
-                    ? "bg-[#5EEAD4]/18 border border-[#5EEAD4]/40 shadow-[0_0_12px_rgba(94,234,212,0.28)]"
+                    ? "bg-[#5EEAD4]/14 border border-[#5EEAD4]/30"
                     : "group-hover:bg-white/[0.04]"
                 }`}
               >
                 <Icon
-                  className={`w-4 h-4 transition-transform duration-200 ${
+                  className={`w-4 h-4 transition-colors ${
                     isActive
-                      ? "text-[#6EE7B7] drop-shadow-[0_0_6px_rgba(110,231,183,0.6)] scale-110"
+                      ? "text-[#6EE7B7]"
                       : "text-[#A1AEBB] group-hover:text-[#F8FAFC]"
                   }`}
                 />
 
                 {/* Optional mini badge (e.g. AI or F2) */}
                 {slot.badge && !isActive && (
-                  <span className="absolute -top-1 -right-1 px-1 py-0.1 text-[8px] font-mono font-extrabold rounded bg-[#5EEAD4]/25 text-[#6EE7B7] border border-[#5EEAD4]/40 scale-90">
+                  <span className="absolute -top-1 -right-1 px-1 py-0.1 text-[8px] font-mono font-semibold rounded bg-white/[0.08] text-[#A1AEBB] border border-white/10 scale-90">
                     {slot.badge}
                   </span>
                 )}
@@ -166,8 +166,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
               {/* Label */}
               <span
-                className={`text-[10px] tracking-tight mt-0.5 max-w-[58px] truncate transition-all duration-150 ${
-                  isActive ? "font-bold text-[#6EE7B7]" : "font-medium text-[#A1AEBB]"
+                className={`text-[10px] tracking-tight mt-0.5 max-w-[58px] truncate transition-colors duration-150 ${
+                  isActive ? "font-semibold text-[#6EE7B7]" : "font-medium text-[#A1AEBB]"
                 }`}
               >
                 {label}
@@ -175,7 +175,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
               {/* Active bottom indicator line */}
               {isActive && (
-                <span className="absolute bottom-1 w-3 h-0.5 rounded-full bg-[#6EE7B7] shadow-[0_0_6px_#5EEAD4]" />
+                <span className="absolute bottom-1 w-3 h-0.5 rounded-full bg-[#6EE7B7]" />
               )}
             </button>
           );

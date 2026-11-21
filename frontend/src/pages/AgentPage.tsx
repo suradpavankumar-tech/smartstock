@@ -562,7 +562,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto">
-      <div className="h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom,0px))] sm:h-[calc(100vh-7.25rem)] min-h-[460px] sm:min-h-[540px] rounded-[24px] bg-gradient-to-b from-[rgba(48,62,72,0.58)] via-[rgba(30,40,48,0.55)] to-[#080B10]/95 border border-white/[0.14] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.9),0_0_36px_-8px_rgba(94,234,212,0.1)] relative overflow-hidden backdrop-blur-2xl flex flex-col">
+      <div className="h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom,0px))] sm:h-[calc(100vh-7.25rem)] min-h-[460px] sm:min-h-[540px] rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl flex flex-col">
         {/* Hidden shared file input */}
         <input
           ref={fileInputRef}
@@ -725,8 +725,8 @@ export const AgentPage: React.FC<AgentPageProps> = ({
               {messages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center space-y-7 py-6">
                   <div className="space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-[#5EEAD4]/15 border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center mx-auto shadow-[0_0_28px_rgba(94,234,212,0.2)]">
-                      <Sparkles className="w-6 h-6" />
+                    <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center mx-auto mb-3">
+                      <Sparkles className="w-5 h-5" />
                     </div>
                     <h1 className="text-xl sm:text-2xl font-bold text-[#F8FAFC] tracking-tight">
                       {aiLang === "kn"
@@ -1005,7 +1005,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
                     e.preventDefault();
                     void sendMessage();
                   }}
-                  className="rounded-[26px] bg-[#0B1018]/92 border border-white/[0.15] focus-within:border-[#5EEAD4]/55 px-3.5 pt-2.5 pb-2 space-y-2 shadow-[0_12px_36px_rgba(0,0,0,0.45)] transition-colors"
+                  className="rounded-2xl bg-[#0B1018]/95 border border-white/[0.12] focus-within:border-[#5EEAD4]/50 px-3.5 pt-2.5 pb-2 space-y-2 shadow-md transition-colors"
                 >
                   <textarea
                     rows={1}
@@ -1074,7 +1074,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
                           title="Deep: in-depth SmartStock charts, KPIs, forecasts & multi-agent analysis"
                           className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-all ${
                             aiMode === "DEEP_ANALYSIS"
-                              ? "bg-[#5EEAD4]/18 text-[#6EE7B7] border border-[#5EEAD4]/40 shadow-[0_0_12px_rgba(94,234,212,0.2)]"
+                              ? "bg-[#5EEAD4]/15 text-[#6EE7B7] border border-[#5EEAD4]/35 font-bold"
                               : "text-[#A1AEBB] hover:text-[#F8FAFC] border border-transparent"
                           }`}
                         >

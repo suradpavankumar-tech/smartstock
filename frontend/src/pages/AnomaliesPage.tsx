@@ -79,14 +79,18 @@ export const AnomaliesPage: React.FC<AnomaliesPageProps> = ({ onNavigateTab }) =
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <ShieldAlert className="w-6 h-6 text-brand-600 dark:text-brand-400" />
-            {t("navAnomalies")}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Automated detection of irregular inventory depletion, abnormal invoice discounts, and shrinkage risks
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-rose-400 flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-4 h-4" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {t("navAnomalies")}
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Automated detection of irregular inventory depletion, abnormal invoice discounts, and shrinkage risks
+            </p>
+          </div>
         </div>
         <button
           onClick={fetchAlerts}

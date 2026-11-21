@@ -52,16 +52,13 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#080B10] text-[#F8FAFC] flex flex-col justify-between relative overflow-x-hidden selection:bg-[#5EEAD4]/30 selection:text-[#6EE7B7]">
-      {/* Living Ambient Midnight Mist Illumination Glow Orbs */}
-      <div className="fixed top-0 left-0 w-[550px] h-[550px] bg-gradient-to-br from-[#5EEAD4]/18 via-[#6EE7B7]/10 to-transparent rounded-full blur-[130px] pointer-events-none -translate-x-1/3 -translate-y-1/3 z-0 animate-mist-1" />
-      <div className="fixed top-1/4 right-0 w-[450px] h-[450px] bg-gradient-to-br from-[#A78BFA]/15 via-[#7DD3FC]/10 to-transparent rounded-full blur-[120px] pointer-events-none translate-x-1/4 z-0 animate-mist-2" />
-      <div className="fixed bottom-0 left-1/3 w-[500px] h-[500px] bg-gradient-to-br from-[#7DD3FC]/14 via-[#5EEAD4]/10 to-transparent rounded-full blur-[130px] pointer-events-none translate-y-1/4 z-0 animate-mist-3" />
+      {/* Clean Subtle Top Vignette */}
+      <div className="fixed top-0 left-0 right-0 h-48 bg-gradient-to-b from-white/[0.02] to-transparent pointer-events-none z-0" />
 
       {/* Top Bar */}
       <header className="max-w-7xl w-full mx-auto px-6 py-5 flex items-center justify-between relative z-10">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-[#080B10] border border-[#5EEAD4]/50 text-[#6EE7B7] flex items-center justify-center font-black text-sm shadow-[0_0_16px_rgba(94,234,212,0.35)] shrink-0 relative overflow-hidden group">
-            <div className="absolute inset-0 bg-gradient-to-br from-[#5EEAD4]/20 to-transparent pointer-events-none" />
+          <div className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center font-black text-sm shrink-0">
             <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current text-[#6EE7B7]">
               <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.4" />
               <path d="M12 3v18M3 12h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -71,8 +68,8 @@ export const LandingPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-lg font-extrabold tracking-tight text-[#F8FAFC]">SmartStock</span>
-              <span className="px-2 py-0.5 text-[10px] font-bold bg-[#6EE7B7]/15 text-[#6EE7B7] border border-[#5EEAD4]/40 rounded-full shadow-[0_0_8px_rgba(94,234,212,0.25)]">
-                Liquid Glass V5
+              <span className="px-2 py-0.5 text-[10px] font-mono font-medium bg-white/[0.06] text-[#A1AEBB] border border-white/10 rounded-md">
+                Production
               </span>
             </div>
             <div className="text-[11px] text-[#A1AEBB]">Karnataka Retail Platform</div>
@@ -94,7 +91,7 @@ export const LandingPage: React.FC = () => {
       <main className="max-w-7xl w-full mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center flex-1 relative z-10">
         {/* Left Column: Product Value Props */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#6EE7B7]/10 border border-[#5EEAD4]/30 text-[#6EE7B7] text-xs font-semibold shadow-[0_0_12px_rgba(94,234,212,0.2)]">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#6EE7B7]/10 border border-[#5EEAD4]/30 text-[#6EE7B7] text-xs font-semibold">
             <ShieldCheck className="w-4 h-4 text-[#5EEAD4]" />
             <span>Strict Tenant Isolation • Real Business Data Only</span>
           </div>
@@ -110,8 +107,8 @@ export const LandingPage: React.FC = () => {
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-            <div className="p-4 rounded-2xl liquid-glass-interactive liquid-sheen flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[#6EE7B7]/15 text-[#6EE7B7] border border-[#5EEAD4]/40 flex items-center justify-center shrink-0 mt-0.5 shadow-[0_0_10px_rgba(94,234,212,0.2)]">
+            <div className="p-4 rounded-2xl liquid-glass-interactive flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#6EE7B7]/15 text-[#6EE7B7] border border-[#5EEAD4]/40 flex items-center justify-center shrink-0 mt-0.5">
                 <Store className="w-4 h-4" />
               </div>
               <div>
@@ -120,8 +117,8 @@ export const LandingPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl liquid-glass-interactive liquid-sheen flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[#7DD3FC]/15 text-[#7DD3FC] border border-[#7DD3FC]/40 flex items-center justify-center shrink-0 mt-0.5 shadow-[0_0_10px_rgba(125,211,252,0.2)]">
+            <div className="p-4 rounded-2xl liquid-glass-interactive flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#7DD3FC]/15 text-[#7DD3FC] border border-[#7DD3FC]/40 flex items-center justify-center shrink-0 mt-0.5">
                 <TrendingUp className="w-4 h-4" />
               </div>
               <div>
@@ -130,8 +127,8 @@ export const LandingPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl liquid-glass-interactive liquid-sheen flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/40 flex items-center justify-center shrink-0 mt-0.5 shadow-[0_0_10px_rgba(251,191,36,0.2)]">
+            <div className="p-4 rounded-2xl liquid-glass-interactive flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/40 flex items-center justify-center shrink-0 mt-0.5">
                 <BarChart2 className="w-4 h-4" />
               </div>
               <div>
@@ -140,8 +137,8 @@ export const LandingPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl liquid-glass-interactive liquid-sheen flex items-start gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[#A78BFA]/15 text-[#A78BFA] border border-[#A78BFA]/40 flex items-center justify-center shrink-0 mt-0.5 shadow-[0_0_10px_rgba(167,139,250,0.2)]">
+            <div className="p-4 rounded-2xl liquid-glass-interactive flex items-start gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#A78BFA]/15 text-[#A78BFA] border border-[#A78BFA]/40 flex items-center justify-center shrink-0 mt-0.5">
                 <Cpu className="w-4 h-4" />
               </div>
               <div>

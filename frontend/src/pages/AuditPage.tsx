@@ -402,17 +402,21 @@ export const AuditPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-12">
+    <div className="space-y-6 pb-2">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-brand-600 dark:text-brand-400" />
-            Audit Logs & Security Trail (ಲೆಕ್ಕಪರಿಶೋಧನೆ ಮತ್ತು ಭದ್ರತೆ)
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Immutable, append-only security and operational audit trail for compliance, cash reconciliation, and dispute resolution.
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Audit Logs & Security Trail (ಲೆಕ್ಕಪರಿಶೋಧನೆ ಮತ್ತು ಭದ್ರತೆ)
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Immutable, append-only security and operational audit trail for compliance, cash reconciliation, and dispute resolution.
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* Auto Refresh Toggle */}

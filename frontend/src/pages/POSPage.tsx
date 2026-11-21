@@ -431,21 +431,17 @@ export const POSPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto">
-      {/* Unified Midnight Mist Liquid Glass POS Terminal */}
-      <div className="rounded-[26px] bg-gradient-to-b from-[rgba(55,70,80,0.68)] via-[rgba(41,52,61,0.58)] to-[#080B10]/95 border border-white/[0.16] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.95),0_0_40px_-5px_rgba(94,234,212,0.14)] relative overflow-hidden backdrop-blur-2xl flex flex-col lg:h-[calc(100vh-9.5rem)] min-h-[540px]">
-        {/* Ambient diffuse glass highlights */}
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-gradient-to-br from-[#5EEAD4]/15 to-transparent rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 right-0 w-72 h-72 bg-gradient-to-tl from-[#7DD3FC]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
-
+      {/* POS Billing Terminal */}
+      <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl flex flex-col lg:h-[calc(100vh-9.5rem)] min-h-[540px]">
         {/* Terminal Top Architecture Bar */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-3 border-b border-white/[0.08] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shadow-[0_0_12px_rgba(94,234,212,0.25)] shrink-0">
-              <Barcode className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+              <Barcode className="w-4 h-4 text-[#6EE7B7]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono text-[#6EE7B7] tracking-wider uppercase font-semibold">
+                <span className="text-xs font-semibold text-[#6EE7B7] tracking-wider uppercase">
                   {t("navPOS")}
                 </span>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[#A1AEBB]">
@@ -507,13 +503,13 @@ export const POSPage: React.FC = () => {
         </div>
 
         {/* Mobile View Switcher Tabs (<lg) */}
-        <div className="lg:hidden flex items-center p-1.5 mx-3 sm:mx-6 my-2 bg-[#080B10]/80 rounded-2xl border border-white/10 shrink-0">
+        <div className="lg:hidden flex items-center p-1 mx-3 sm:mx-6 my-2 bg-[#080B10]/80 rounded-xl border border-white/[0.08] shrink-0">
           <button
             type="button"
             onClick={() => setMobilePosTab("catalog")}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 ${
               mobilePosTab === "catalog"
-                ? "bg-[#5EEAD4]/20 text-[#6EE7B7] border border-[#5EEAD4]/40 shadow-[0_0_12px_rgba(94,234,212,0.2)]"
+                ? "bg-white/[0.08] text-[#F8FAFC] border border-white/[0.12]"
                 : "text-[#A1AEBB] hover:text-[#F8FAFC]"
             }`}
           >
@@ -523,16 +519,16 @@ export const POSPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobilePosTab("cart")}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 relative ${
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-2 relative ${
               mobilePosTab === "cart"
-                ? "bg-[#5EEAD4]/20 text-[#6EE7B7] border border-[#5EEAD4]/40 shadow-[0_0_12px_rgba(94,234,212,0.2)]"
+                ? "bg-white/[0.08] text-[#F8FAFC] border border-white/[0.12]"
                 : "text-[#A1AEBB] hover:text-[#F8FAFC]"
             }`}
           >
             <ShoppingCart className="w-3.5 h-3.5" />
             <span>Cart ({cart.length}) • ₹{grandTotal.toFixed(0)}</span>
             {cart.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-[#6EE7B7] shadow-[0_0_6px_#5EEAD4] animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-[#6EE7B7]" />
             )}
           </button>
         </div>

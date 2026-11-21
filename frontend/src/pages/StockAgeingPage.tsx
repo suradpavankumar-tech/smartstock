@@ -180,19 +180,23 @@ export const StockAgeingPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 sm:p-6">
+    <div className="space-y-6 pb-2">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Hourglass className="w-6 h-6 text-amber-500" />
-            <span>{isKn ? "ದಾಸ್ತಾನು ವಯಸ್ಸಾಗುವಿಕೆ & ಡೆಡ್ ಸ್ಟಾಕ್ (Stock Ageing)" : "Stock Ageing & Dead Stock Intelligence"}</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            {isKn
-              ? "ಚಲನೆಯಿಲ್ಲದ ಸರಕು, ಲಾಕ್ ಆಗಿರುವ ದುಡಿಯುವ ಬಂಡವಾಳ ಮತ್ತು ಎಕ್ಸ್‌ಪೈರಿ ನಷ್ಟಗಳನ್ನು ತಡೆಯುವ ಮುನ್ಸೂಚನೆ"
-              : "Identify dormant inventory, unlock frozen working capital, and prevent expiry write-offs"}
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-amber-400 flex items-center justify-center shrink-0">
+            <Hourglass className="w-4 h-4" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {isKn ? "ದಾಸ್ತಾನು ವಯಸ್ಸಾಗುವಿಕೆ & ಡೆಡ್ ಸ್ಟಾಕ್ (Stock Ageing)" : "Stock Ageing & Dead Stock Intelligence"}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {isKn
+                ? "ಚಲನೆಯಿಲ್ಲದ ಸರಕು, ಲಾಕ್ ಆಗಿರುವ ದುಡಿಯುವ ಬಂಡವಾಳ ಮತ್ತು ಎಕ್ಸ್‌ಪೈರಿ ನಷ್ಟಗಳನ್ನು ತಡೆಯುವ ಮುನ್ಸೂಚನೆ"
+                : "Identify dormant inventory, unlock frozen working capital, and prevent expiry write-offs"}
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2.5">

@@ -102,13 +102,13 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
   }, []);
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-12">
+    <div className="space-y-6 pb-2">
       {/* Header */}
       <div>
-        <div className="flex items-center gap-2">
-          <span className="p-2 bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 rounded-xl">
-            <Sliders className="w-6 h-6" />
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+            <Sliders className="w-4 h-4" />
+          </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {t("navSimulator")}

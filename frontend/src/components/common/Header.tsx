@@ -283,7 +283,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
   }, []);
 
   return (
-    <header className="h-14 sm:h-16 floating-header rounded-2xl mx-0 sm:mx-1 mt-2 sm:mt-3.5 px-3 sm:px-6 sticky top-2 sm:top-3.5 z-30 transition-all flex items-center justify-between gap-2">
+    <header className="h-14 sm:h-16 floating-header rounded-xl mx-0 sm:mx-1 mt-2 sm:mt-3 px-3 sm:px-5 sticky top-2 sm:top-3 z-30 transition-all flex items-center justify-between gap-2 border border-white/[0.08]">
       {/* Left: Mobile hamburger & shop badge */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
@@ -294,12 +294,12 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
         </button>
 
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-[#5EEAD4]/20 via-[#6EE7B7]/10 to-transparent text-[#6EE7B7] border border-[#5EEAD4]/40 flex items-center justify-center font-bold shadow-[0_0_12px_rgba(94,234,212,0.2)] shrink-0">
-            <Store className="w-4 h-4" />
+          <div className="w-8 h-8 sm:w-8.5 sm:h-8.5 rounded-lg bg-white/[0.04] text-[#6EE7B7] border border-white/10 flex items-center justify-center font-bold shrink-0">
+            <Store className="w-4 h-4 text-[#6EE7B7]" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <span className="text-xs sm:text-sm font-extrabold text-[#F8FAFC] tracking-tight truncate max-w-[120px] xs:max-w-[160px] sm:max-w-xs md:max-w-md">
+              <span className="text-xs sm:text-sm font-bold text-[#F8FAFC] tracking-tight truncate max-w-[140px] xs:max-w-[180px] sm:max-w-xs md:max-w-md">
                 {currentBusiness?.name || "SmartStock Workspace"}
               </span>
               {currentBusiness?.gstin && (
@@ -308,8 +308,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
                 </span>
               )}
             </div>
-            <div className="text-[10px] sm:text-[11px] text-[#A1AEBB] truncate max-w-[120px] xs:max-w-[160px] sm:max-w-xs md:max-w-md">
-              {currentBusiness?.city || "Haveri"}, {currentBusiness?.district || "Karnataka"} • <span className="text-[#6EE7B7] font-semibold">Private Workspace</span>
+            <div className="text-[10px] sm:text-[11px] text-[#A1AEBB] truncate max-w-[140px] xs:max-w-[180px] sm:max-w-xs md:max-w-md">
+              {currentBusiness?.city || "Haveri"}, {currentBusiness?.district || "Karnataka"}
             </div>
           </div>
         </div>
@@ -334,15 +334,15 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
       </div>
 
       {/* Right: Sync pill, Notification Bell, Language, Theme */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {/* UPI Soundbox Widget */}
         <SoundboxWidget />
 
         {/* Offline Sync Status Indicator */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium liquid-pill">
+        <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium liquid-pill">
           {isOnline ? (
             <>
-              <div className="w-2 h-2 rounded-full bg-[#6EE7B7] shadow-[0_0_6px_#5EEAD4] animate-pulse" />
+              <div className="w-2 h-2 rounded-full bg-[#6EE7B7]" />
               <span className="text-[#6EE7B7] hidden sm:inline">{t("online")}</span>
             </>
           ) : (
@@ -364,29 +364,29 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
           )}
         </div>
 
-        {/* Fully Functional Liquid Glass Notification Center */}
+        {/* Fully Functional Notification Center */}
         <div className="relative" ref={notificationMenuRef}>
           <button
             onClick={() => setNotificationOpen(!notificationOpen)}
             title="Notifications & Store Alerts"
-            className={`p-2 rounded-xl transition-all relative active:scale-[0.98] ${
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all relative active:scale-[0.98] ${
               notificationOpen
-                ? "bg-[#5EEAD4]/20 text-[#6EE7B7] border border-[#5EEAD4]/40 shadow-[0_0_12px_rgba(94,234,212,0.25)]"
+                ? "bg-[#5EEAD4]/20 text-[#6EE7B7] border border-[#5EEAD4]/40"
                 : "liquid-pill text-[#A1AEBB] hover:text-[#F8FAFC] hover:border-white/20"
             }`}
           >
-            <Bell className={`w-4 h-4 transition-transform duration-200 ${notificationOpen ? "scale-110 text-[#6EE7B7]" : ""}`} />
+            <Bell className={`w-4 h-4 transition-transform duration-200 ${notificationOpen ? "text-[#6EE7B7]" : ""}`} />
             {unreadCount > 0 ? (
-              <span className="absolute -top-1 -right-1 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-[#6EE7B7] text-[#080B10] text-[10px] font-black flex items-center justify-center shadow-[0_0_8px_#5EEAD4] animate-pulse">
+              <span className="absolute -top-1 -right-1 min-w-[1rem] h-[1rem] px-0.5 rounded-full bg-[#6EE7B7] text-[#080B10] text-[9.5px] font-bold flex items-center justify-center">
                 {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             ) : (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-white/20" />
+              <span className="absolute top-1.5 right-1.5 w-1 h-1 rounded-full bg-white/20" />
             )}
           </button>
 
           {notificationOpen && (
-            <div className="absolute right-0 mt-3 w-[min(calc(100vw-1.5rem),24rem)] max-h-[32rem] liquid-modal rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.7)] border border-white/20 z-50 overflow-hidden flex flex-col backdrop-blur-2xl bg-[#080B10]/95 animate-liquid-enter">
+            <div className="absolute right-0 mt-2 w-[min(calc(100vw-1.5rem),24rem)] max-h-[32rem] liquid-modal rounded-xl shadow-2xl border border-white/15 z-50 overflow-hidden flex flex-col backdrop-blur-2xl bg-[#080B10]/95 animate-liquid-enter">
               {/* Header */}
               <div className="p-3.5 border-b border-white/10 flex items-center justify-between bg-white/[0.02]">
                 <div className="flex items-center gap-2.5">

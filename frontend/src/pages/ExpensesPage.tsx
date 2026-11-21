@@ -354,16 +354,12 @@ export const ExpensesPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto pb-2">
-      {/* Unified Midnight Mist Liquid Glass Operating Expense Ledger */}
-      <div className="rounded-[26px] bg-gradient-to-b from-[rgba(55,70,80,0.68)] via-[rgba(41,52,61,0.58)] to-[#080B10]/95 border border-white/[0.16] shadow-[0_30px_70px_-15px_rgba(0,0,0,0.95),0_0_40px_-5px_rgba(94,234,212,0.12)] relative overflow-hidden backdrop-blur-2xl">
-        {/* Ambient diffuse glass highlights */}
-        <div className="absolute -top-24 -left-24 w-72 h-72 bg-gradient-to-br from-[#5EEAD4]/14 to-transparent rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 right-0 w-72 h-72 bg-gradient-to-tl from-[#A78BFA]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
-
+      {/* Operating Expense Ledger */}
+      <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl">
         {/* 1. Terminal Header & Primary Toolbar */}
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shadow-[0_0_12px_rgba(94,234,212,0.25)] shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
               <Wallet className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -666,7 +662,7 @@ export const ExpensesPage: React.FC = () => {
                   >
                     {label}
                     {isActive && (
-                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full shadow-[0_0_8px_#5EEAD4]" />
+                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full" />
                     )}
                   </button>
                 );
@@ -722,7 +718,7 @@ export const ExpensesPage: React.FC = () => {
             </div>
           ) : filteredExpenses.length === 0 ? (
             <div className="py-9 px-6 flex flex-col items-center justify-center text-center">
-              <div className="w-11 h-11 rounded-full bg-white/[0.04] border border-[#5EEAD4]/35 flex items-center justify-center text-[#6EE7B7] shadow-[0_0_20px_rgba(94,234,212,0.12)] mb-3">
+              <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-[#6EE7B7] mb-3">
                 <Wallet className="w-5 h-5" />
               </div>
 
@@ -734,18 +730,13 @@ export const ExpensesPage: React.FC = () => {
                   : "No Operating Expenses Recorded"}
               </h3>
 
-              <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5 leading-relaxed">
+              <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5 mb-5 leading-relaxed">
                 {hasActiveFilters
                   ? "Adjust the search query, time period, or category filter to view matching ledger entries."
                   : isKn
                   ? "ದೈನಂದಿನ ಅಂಗಡಿ ಬಾಡಿಗೆ, ಕರೆಂಟ್ ಬಿಲ್, ವಾಹನ ಸಾರಿಗೆ ಮತ್ತು ಚಹಾ ಖರ್ಚುಗಳನ್ನು ದಾಖಲಿಸಿ."
                   : "Record daily shop outflows such as rent, utilities, transport freight, and staff wages to maintain an accurate operating ledger."}
               </p>
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-medium bg-white/[0.04] border border-white/[0.08] text-[#A1AEBB] mt-3.5 mb-4">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#6EE7B7]" />
-                <span>Live Verified Ledger • Zero synthetic entries</span>
-              </div>
 
               <div className="flex items-center gap-2.5">
                 {hasActiveFilters && (
@@ -960,7 +951,7 @@ export const ExpensesPage: React.FC = () => {
           <div className="liquid-modal max-w-md w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shadow-[0_0_12px_rgba(94,234,212,0.2)] shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
                   <Wallet className="w-4 h-4" />
                 </div>
                 <div>

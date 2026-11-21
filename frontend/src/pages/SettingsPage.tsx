@@ -207,13 +207,13 @@ export const SettingsPage: React.FC = () => {
   const activeVpa = profile.upi_vpa || `${ownerPhoneDigits || "9845123456"}${selectedHandle}`;
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+    <div className="space-y-6 pb-2">
       {/* Top Header Card with Quick Status & Floating Save Action */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-sm">
-              <Settings className="w-5 h-5" />
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+              <Settings className="w-4 h-4" />
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
@@ -250,7 +250,7 @@ export const SettingsPage: React.FC = () => {
             disabled={saving}
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm ${
               hasUnsavedChanges
-                ? "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-500/50 animate-pulse"
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-500/50"
                 : "bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
             } disabled:opacity-50`}
           >
