@@ -97,6 +97,8 @@ class ProductOut(BaseModel):
     selling_price: float
     tax_rate_percent: float
     current_stock: float
+    saleable_stock: Optional[float] = None
+    expired_stock: Optional[float] = None
     reorder_threshold: float
     min_order_qty: float
     is_archived: bool

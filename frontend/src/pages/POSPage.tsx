@@ -1466,7 +1466,7 @@ export const POSPage: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Ruled 2x2 Ledger Grid */}
+                  {/* Ruled 2x3 Ledger Grid */}
                   <div className="grid grid-cols-2 gap-px bg-white/[0.08] text-xs">
                     <div className="p-3 bg-[#111722]/90">
                       <div className="text-[#A1AEBB] text-[10px]">Opening Cash Float</div>
@@ -1481,9 +1481,21 @@ export const POSPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="p-3 bg-[#111722]/90">
+                      <div className="text-[#A1AEBB] text-[10px]">Cash Khata (+Due)</div>
+                      <div className="font-bold text-[#5EEAD4] font-mono tabular-nums mt-0.5">
+                        +₹{(currentShift.cash_khata_collections ?? 0).toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="p-3 bg-[#111722]/90">
                       <div className="text-[#A1AEBB] text-[10px]">Cash Expenses (-Out)</div>
                       <div className="font-bold text-[#FB7185] font-mono tabular-nums mt-0.5">
                         -₹{currentShift.cash_expenses.toFixed(2)}
+                      </div>
+                    </div>
+                    <div className="p-3 bg-[#111722]/90">
+                      <div className="text-[#A1AEBB] text-[10px]">Cash Refunds (-Ret)</div>
+                      <div className="font-bold text-[#FBBF24] font-mono tabular-nums mt-0.5">
+                        -₹{(currentShift.cash_refunds ?? 0).toFixed(2)}
                       </div>
                     </div>
                     <div className="p-3 bg-[#111722]/90">

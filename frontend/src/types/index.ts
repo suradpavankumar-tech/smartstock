@@ -40,6 +40,30 @@ export interface StaffMember {
   created_at: string;
 }
 
+export interface StaffInvitation {
+  id: number;
+  business_id: number;
+  email: string;
+  full_name: string;
+  phone?: string | null;
+  role: Role;
+  status: string;
+  expires_at: string;
+  created_at: string;
+  invite_token?: string | null;
+  invite_url?: string | null;
+  message?: string | null;
+}
+
+export interface InvitationPreview {
+  business_name: string;
+  role: Role;
+  masked_email: string;
+  full_name: string;
+  status: string;
+  expires_at: string;
+}
+
 export interface Business {
   id: number;
   name: string;
@@ -194,9 +218,33 @@ export interface POItem {
   unit?: string;
   quantity_ordered: number;
   quantity_received: number;
+  remaining_quantity?: number;
   unit_cost: number;
   tax_rate_percent: number;
   total_cost: number;
+}
+
+export interface POReceiptItem {
+  id: number;
+  purchase_order_item_id: number;
+  product_id: number;
+  batch_id?: number;
+  quantity_received: number;
+  unit_cost: number;
+  batch_number?: string;
+  expiry_date?: string;
+  created_at: string;
+}
+
+export interface POReceipt {
+  id: number;
+  purchase_order_id: number;
+  receipt_number: string;
+  received_date?: string;
+  notes?: string;
+  idempotency_key?: string;
+  created_at: string;
+  items: POReceiptItem[];
 }
 
 export interface PurchaseOrder {
@@ -217,6 +265,7 @@ export interface PurchaseOrder {
   notes?: string;
   created_at: string;
   items: POItem[];
+  receipts?: POReceipt[];
 }
 
 export interface Customer {
@@ -229,6 +278,32 @@ export interface Customer {
   gstin?: string;
   outstanding_balance: number;
   created_at: string;
+}
+
+export interface CustomerPaymentAllocation {
+  id: number;
+  payment_id: number;
+  invoice_id: number;
+  invoice_number?: string;
+  allocated_amount: number;
+  created_at: string;
+}
+
+export interface CustomerPayment {
+  id: number;
+  business_id: number;
+  customer_id: number;
+  amount: number;
+  payment_method: string;
+  reference_note?: string;
+  idempotency_key?: string;
+  unallocated_legacy_applied: number;
+  is_reversed: boolean;
+  reversed_at?: string;
+  reversed_reason?: string;
+  created_by_user_id?: number;
+  created_at: string;
+  allocations: CustomerPaymentAllocation[];
 }
 
 export interface Expense {
@@ -250,6 +325,7 @@ export interface CashShift {
   user_id: number;
   opening_float: number;
   cash_sales: number;
+  cash_khata_collections?: number;
   cash_expenses: number;
   cash_refunds: number;
   expected_cash: number;
@@ -702,7 +778,7 @@ export interface AIApproval {
   summary: string;
   preview: Record<string, any>;
   idempotency_key: string;
-  status: "PENDING" | "EXECUTED" | "REJECTED" | "FAILED" | string;
+  status: "PENDING" | "EXECUTING" | "EXECUTED" | "REJECTED" | "FAILED" | string;
   decision_note?: string | null;
   execution_result?: Record<string, any> | null;
   created_at: string;

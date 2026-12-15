@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List
 from datetime import datetime
 from app.models.business import RoleEnum, TaxModeEnum
@@ -62,17 +62,33 @@ class BusinessOut(BaseModel):
 
 class StaffInvite(BaseModel):
     email: EmailStr
-    full_name: str
+    full_name: str = Field(..., min_length=2)
     phone: Optional[str] = None
     role: RoleEnum = RoleEnum.CASHIER
-    temp_password: str = "smartstock123"
+
+class StaffInvitationOut(BaseModel):
+    id: int
+    business_id: int
+    email: str
+    full_name: str
+    phone: Optional[str] = None
+    role: RoleEnum
+    status: str
+    expires_at: datetime
+    created_at: datetime
+    invite_token: Optional[str] = None
+    invite_url: Optional[str] = None
+    message: Optional[str] = None
+
+    class Config:
+        from_attributes = True
 
 class StaffUpdate(BaseModel):
     role: Optional[RoleEnum] = None
     is_active: Optional[bool] = None
 
 class StaffPasswordReset(BaseModel):
-    new_password: str
+    new_password: str = Field(..., min_length=8)
 
 class MembershipOut(BaseModel):
     id: int

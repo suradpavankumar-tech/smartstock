@@ -3,11 +3,25 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 
 from app.database import get_db
+from app.models.business import RoleEnum
 from app.models.customer import Customer
 from app.models.invoice import Invoice
-from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerOut, KhataPayment
+from app.schemas.customer import (
+    CustomerCreate,
+    CustomerOut,
+    CustomerPaymentOut,
+    CustomerUpdate,
+    KhataPayment,
+    KhataPaymentReverseRequest,
+)
 from app.schemas.invoice import InvoiceOut
-from app.dependencies import get_tenant_context, TenantContext, record_audit_log
+from app.dependencies import get_tenant_context, TenantContext, require_roles
+from app.services.khata_service import (
+    list_customer_payments,
+    record_customer_payment as record_khata_payment_tx,
+    reverse_customer_payment as reverse_khata_payment_tx,
+    serialize_customer_payment,
+)
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
@@ -69,46 +83,53 @@ def record_customer_payment(
     ctx: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db)
 ):
-    cust = db.query(Customer).filter(
-        Customer.id == customer_id,
-        Customer.business_id == ctx.business.id
-    ).first()
-    if not cust:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
-
-    if data.amount <= 0:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment amount must be greater than zero")
-
-    cust.outstanding_balance = max(0.0, cust.outstanding_balance - data.amount)
-
-    # If balance cleared, mark pending DUE invoices as PAID
-    if cust.outstanding_balance == 0.0:
-        due_invoices = db.query(Invoice).filter(
-            Invoice.customer_id == cust.id,
-            Invoice.business_id == ctx.business.id,
-            Invoice.payment_status == "DUE"
-        ).all()
-        for inv in due_invoices:
-            inv.payment_status = "PAID"
-
-    record_audit_log(
+    record_khata_payment_tx(
         db=db,
         business_id=ctx.business.id,
+        customer_id=customer_id,
         user_id=ctx.user.id,
-        action="RECORD_CUSTOMER_PAYMENT",
-        entity_type="customer",
-        entity_id=str(cust.id),
-        details={
-            "customer_name": cust.name,
-            "amount_paid": data.amount,
-            "remaining_balance": cust.outstanding_balance,
-            "payment_method": data.payment_method
-        }
+        data=data,
+        commit=True,
     )
-
-    db.commit()
+    cust = (
+        db.query(Customer)
+        .filter(Customer.id == customer_id, Customer.business_id == ctx.business.id)
+        .first()
+    )
     db.refresh(cust)
     return cust
+
+@router.get("/{customer_id}/payments", response_model=List[CustomerPaymentOut])
+def get_customer_payment_history(
+    customer_id: int,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: Session = Depends(get_db)
+):
+    payments = list_customer_payments(
+        db=db,
+        business_id=ctx.business.id,
+        customer_id=customer_id,
+    )
+    return [serialize_customer_payment(p) for p in payments]
+
+@router.post("/{customer_id}/payments/{payment_id}/reverse", response_model=CustomerPaymentOut)
+def reverse_customer_payment_endpoint(
+    customer_id: int,
+    payment_id: int,
+    req: KhataPaymentReverseRequest = KhataPaymentReverseRequest(),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
+    db: Session = Depends(get_db)
+):
+    reversed_payment = reverse_khata_payment_tx(
+        db=db,
+        business_id=ctx.business.id,
+        customer_id=customer_id,
+        payment_id=payment_id,
+        user_id=ctx.user.id,
+        reason=req.reason,
+        commit=True,
+    )
+    return serialize_customer_payment(reversed_payment)
 
 @router.get("/{customer_id}/invoices", response_model=List[InvoiceOut])
 def get_customer_invoices(
@@ -116,6 +137,13 @@ def get_customer_invoices(
     ctx: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db)
 ):
+    cust = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.business_id == ctx.business.id
+    ).first()
+    if not cust:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+
     invoices = db.query(Invoice).filter(
         Invoice.customer_id == customer_id,
         Invoice.business_id == ctx.business.id

@@ -6,7 +6,7 @@ from datetime import datetime
 
 from app.models.product import Product, Category
 from app.models.inventory import MovementTypeEnum
-from app.services.inventory_service import record_stock_movement
+from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, sqlite_write_guard
 
 def parse_and_validate_products_csv(
     file_content: bytes
@@ -155,23 +155,38 @@ def execute_products_import(
             if row.get("min_order_qty") is not None:
                 existing_product.min_order_qty = row["min_order_qty"]
 
-            # Adjust stock if difference provided
+            # Adjust stock if difference provided (maintaining batch consistency)
             if "initial_stock" in row and row["initial_stock"] is not None:
-                new_stock = float(row["initial_stock"])
-                stock_diff = new_stock - existing_product.current_stock
-                if abs(stock_diff) > 0.001:
-                    record_stock_movement(
-                        db=db,
-                        business_id=business_id,
-                        product_id=existing_product.id,
-                        movement_type=MovementTypeEnum.AUDIT_CORRECTION,
-                        quantity=stock_diff,
-                        unit_cost=existing_product.purchase_cost,
-                        reference_type="csv_bulk_update",
-                        reference_id=f"row_{row_num}",
-                        reason="CSV Bulk Stock Adjustment",
-                        user_id=user_id
-                    )
+                with sqlite_write_guard(db):
+                    new_stock = float(row["initial_stock"])
+                    stock_diff = round(new_stock - existing_product.current_stock, 4)
+                    if stock_diff > 0.001:
+                        add_batch_stock(
+                            db=db,
+                            business_id=business_id,
+                            product=existing_product,
+                            quantity=stock_diff,
+                            unit_cost=existing_product.purchase_cost,
+                            movement_type=MovementTypeEnum.AUDIT_CORRECTION,
+                            batch_number=f"IMPORT-ADJ-{existing_product.id}-{row_num}",
+                            reference_type="csv_bulk_update",
+                            reference_id=f"row_{row_num}",
+                            reason="CSV Bulk Stock Adjustment",
+                            user_id=user_id,
+                        )
+                    elif stock_diff < -0.001:
+                        deduct_batches_fefo(
+                            db=db,
+                            business_id=business_id,
+                            product=existing_product,
+                            quantity_needed=abs(stock_diff),
+                            movement_type=MovementTypeEnum.AUDIT_CORRECTION,
+                            unit_cost=existing_product.purchase_cost,
+                            reference_type="csv_bulk_update",
+                            reference_id=f"row_{row_num}",
+                            reason="CSV Bulk Stock Adjustment",
+                            user_id=user_id,
+                        )
             imported_count += 1
             continue
 
@@ -226,19 +241,20 @@ def execute_products_import(
         db.add(product)
         db.flush()
 
-        # Record opening stock if > 0
+        # Record opening stock + batch if > 0
         if row["initial_stock"] > 0:
-            record_stock_movement(
+            add_batch_stock(
                 db=db,
                 business_id=business_id,
-                product_id=product.id,
-                movement_type=MovementTypeEnum.OPENING_STOCK,
+                product=product,
                 quantity=row["initial_stock"],
                 unit_cost=row["purchase_cost"],
+                movement_type=MovementTypeEnum.OPENING_STOCK,
+                batch_number="OPENING-STOCK",
                 reference_type="import",
                 reference_id=f"row_{row_num}",
                 reason="Verified Opening Stock CSV Import",
-                user_id=user_id
+                user_id=user_id,
             )
 
         imported_count += 1

@@ -130,6 +130,7 @@ export const PurchasesPage: React.FC = () => {
     [itemId: number]: { qty: number; batch?: string; expiry?: string };
   }>({});
   const [receiveNotes, setReceiveNotes] = useState("");
+  const [receiveIdempotencyKey, setReceiveIdempotencyKey] = useState<string>("");
   const [receiveSubmitting, setReceiveSubmitting] = useState(false);
   const [receiveError, setReceiveError] = useState<string | null>(null);
 
@@ -506,15 +507,23 @@ export const PurchasesPage: React.FC = () => {
     }
   };
 
+  const createReceiptIdempotencyKey = () => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return `grn-${crypto.randomUUID()}`;
+    }
+    return `grn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  };
+
   const openReceiveModal = (po: PurchaseOrder) => {
     setReceivingPO(po);
     setReceiveError(null);
     setReceiveNotes("");
+    setReceiveIdempotencyKey(createReceiptIdempotencyKey());
     const initialInputs: {
       [itemId: number]: { qty: number; batch?: string; expiry?: string };
     } = {};
     po.items.forEach((item) => {
-      const pending = Math.max(0, Number((item.quantity_ordered - item.quantity_received).toFixed(3)));
+      const pending = Math.max(0, Number((item.quantity_ordered - item.quantity_received).toFixed(4)));
       initialInputs[item.id] = { qty: pending, batch: "", expiry: "" };
     });
     setReceiveInputs(initialInputs);
@@ -526,7 +535,7 @@ export const PurchasesPage: React.FC = () => {
       [itemId: number]: { qty: number; batch?: string; expiry?: string };
     } = {};
     receivingPO.items.forEach((item) => {
-      const pending = Math.max(0, Number((item.quantity_ordered - item.quantity_received).toFixed(3)));
+      const pending = Math.max(0, Number((item.quantity_ordered - item.quantity_received).toFixed(4)));
       next[item.id] = {
         ...receiveInputs[item.id],
         qty: pending,
@@ -539,6 +548,21 @@ export const PurchasesPage: React.FC = () => {
     e.preventDefault();
     if (!receivingPO) return;
     setReceiveError(null);
+
+    for (const item of receivingPO.items) {
+      const rawQty = Number(receiveInputs[item.id]?.qty ?? 0);
+      const pending = Math.max(0, Number((item.quantity_ordered - item.quantity_received).toFixed(4)));
+      if (!Number.isFinite(rawQty) || rawQty < 0) {
+        setReceiveError(`Enter a valid non-negative quantity for ${item.product_name || "item"}.`);
+        return;
+      }
+      if (rawQty > pending + 1e-4) {
+        setReceiveError(
+          `Cannot receive ${rawQty} for ${item.product_name || "item"}: only ${pending} remaining (Ordered ${item.quantity_ordered}, Received ${item.quantity_received}).`
+        );
+        return;
+      }
+    }
 
     const receiptItems = Object.entries(receiveInputs)
       .filter(([_, val]) => (val?.qty || 0) > 0)
@@ -558,9 +582,11 @@ export const PurchasesPage: React.FC = () => {
     try {
       await api.receivePurchaseOrder(receivingPO.id, {
         notes: receiveNotes.trim() || undefined,
+        idempotency_key: receiveIdempotencyKey || createReceiptIdempotencyKey(),
         items: receiptItems,
       });
       setReceivingPO(null);
+      setReceiveIdempotencyKey("");
       await loadData();
     } catch (err: any) {
       setReceiveError(err.message || "Failed to receive purchase items");
@@ -2234,8 +2260,9 @@ export const PurchasesPage: React.FC = () => {
                   {receivingPO.items.map((item) => {
                     const pending = Math.max(
                       0,
-                      Number((item.quantity_ordered - item.quantity_received).toFixed(3))
+                      Number((item.quantity_ordered - item.quantity_received).toFixed(4))
                     );
+                    const isItemComplete = pending <= 0;
                     return (
                       <div
                         key={item.id}
@@ -2245,7 +2272,9 @@ export const PurchasesPage: React.FC = () => {
                           <span className="font-bold text-[#F8FAFC]">{item.product_name}</span>
                           <span className="text-[11px] text-[#A1AEBB] font-mono tabular-nums">
                             Ord: {item.quantity_ordered} • Rec: {item.quantity_received} •{" "}
-                            <strong className="text-[#FBBF24]">Pending: {pending}</strong>
+                            <strong className={isItemComplete ? "text-[#6EE7B7]" : "text-[#FBBF24]"}>
+                              {isItemComplete ? "Fulfilled (0 pending)" : `Pending: ${pending}`}
+                            </strong>
                           </span>
                         </div>
 
@@ -2256,20 +2285,22 @@ export const PurchasesPage: React.FC = () => {
                             </label>
                             <input
                               type="number"
-                              step="0.1"
+                              step="any"
                               min="0"
                               max={pending}
+                              disabled={isItemComplete}
                               value={receiveInputs[item.id]?.qty ?? 0}
                               onChange={(e) => {
+                                const parsed = e.target.value === "" ? 0 : Number(e.target.value);
                                 setReceiveInputs({
                                   ...receiveInputs,
                                   [item.id]: {
                                     ...receiveInputs[item.id],
-                                    qty: Number(e.target.value),
+                                    qty: Number.isFinite(parsed) ? parsed : 0,
                                   },
                                 });
                               }}
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-white/[0.14] bg-[#080B10]/90 text-[#F8FAFC] text-right font-mono font-bold tabular-nums focus:outline-none focus:border-[#5EEAD4]"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-white/[0.14] bg-[#080B10]/90 text-[#F8FAFC] text-right font-mono font-bold tabular-nums focus:outline-none focus:border-[#5EEAD4] disabled:opacity-50"
                             />
                           </div>
                           <div>

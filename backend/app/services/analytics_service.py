@@ -384,11 +384,15 @@ def get_gstr1_report(
     first_inv = completed_invoices[0].invoice_number if completed_invoices else None
     last_inv = completed_invoices[-1].invoice_number if completed_invoices else None
 
-    # Load customers for GSTIN lookup
+    # Load customers strictly within the active business workspace
     cust_ids = [inv.customer_id for inv in completed_invoices if inv.customer_id]
     customers_map = {}
     if cust_ids:
-        custs = db.query(Customer).filter(Customer.id.in_(cust_ids)).all()
+        custs = (
+            db.query(Customer)
+            .filter(Customer.business_id == business_id, Customer.id.in_(cust_ids))
+            .all()
+        )
         customers_map = {c.id: c for c in custs}
 
     for inv in completed_invoices:
@@ -413,7 +417,7 @@ def get_gstr1_report(
             b2b_list.append(Gstr1B2bItem(
                 invoice_number=inv.invoice_number,
                 invoice_date=inv.created_at.strftime("%Y-%m-%d"),
-                customer_name=inv.customer_name or cust.name,
+                customer_name=inv.customer_name or (cust.name if cust else None) or "Unknown Customer",
                 customer_gstin=cust_gstin,
                 taxable_value=inv_taxable,
                 cgst_amount=inv_cgst,

@@ -8,6 +8,7 @@ class StockMovementOut(BaseModel):
     business_id: int
     product_id: int
     product_name: Optional[str] = None
+    batch_id: Optional[int] = None
     movement_type: MovementTypeEnum
     quantity: float
     balance_after: float
@@ -29,6 +30,8 @@ class StockAdjustmentRequest(BaseModel):
     quantity_change: float = Field(..., description="Positive to add, negative to deduct")
     reason: str = Field(..., min_length=3, description="Audit reason for manual stock correction")
     notes: Optional[str] = None
+    movement_type: MovementTypeEnum = MovementTypeEnum.AUDIT_CORRECTION
+    batch_id: Optional[int] = None
 
 class LowStockAlertOut(BaseModel):
     product_id: int

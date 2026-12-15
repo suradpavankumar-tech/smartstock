@@ -75,17 +75,51 @@ class PurchaseOrderItem(Base):
 
     purchase_order = relationship("PurchaseOrder", back_populates="items")
     product = relationship("Product", back_populates="po_items")
+    receipt_items = relationship("PurchaseReceiptItem", back_populates="po_item", cascade="all, delete-orphan")
+
+    @property
+    def remaining_quantity(self) -> float:
+        return max(0.0, round(float(self.quantity_ordered or 0.0) - float(self.quantity_received or 0.0), 4))
+
 
 class PurchaseReceipt(Base):
     __tablename__ = "purchase_receipts"
 
     id = Column(Integer, primary_key=True, index=True)
+    business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=True, index=True)
     purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True)
     receipt_number = Column(String(100), nullable=False)
     received_date = Column(Date, default=date.today)
     notes = Column(Text, nullable=True)
+    idempotency_key = Column(String(120), nullable=True, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
+    __table_args__ = (
+        UniqueConstraint("business_id", "idempotency_key", name="uq_purchase_receipt_idempotency"),
+        UniqueConstraint("purchase_order_id", "receipt_number", name="uq_po_receipt_number"),
+    )
+
     purchase_order = relationship("PurchaseOrder", back_populates="receipts")
     created_by = relationship("User")
+    items = relationship("PurchaseReceiptItem", back_populates="purchase_receipt", cascade="all, delete-orphan")
+
+
+class PurchaseReceiptItem(Base):
+    __tablename__ = "purchase_receipt_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    purchase_receipt_id = Column(Integer, ForeignKey("purchase_receipts.id", ondelete="CASCADE"), nullable=False, index=True)
+    purchase_order_item_id = Column(Integer, ForeignKey("purchase_order_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
+    batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True, index=True)
+    quantity_received = Column(Float, nullable=False)
+    unit_cost = Column(Float, nullable=False)
+    batch_number = Column(String(100), nullable=True)
+    expiry_date = Column(Date, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    purchase_receipt = relationship("PurchaseReceipt", back_populates="items")
+    po_item = relationship("PurchaseOrderItem", back_populates="receipt_items")
+    product = relationship("Product")
+    batch = relationship("ProductBatch")

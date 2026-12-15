@@ -308,7 +308,7 @@ def test_ai_ultra_rbac_cashier_tenant_isolation_and_prompt_injection(client: Tes
     headers_a = {"Authorization": f"Bearer {shop_a['access_token']}"}
     headers_b = {"Authorization": f"Bearer {shop_b['access_token']}"}
 
-    # Invite a CASHIER user into Store A
+    # Invite a CASHIER user into Store A and complete invite acceptance
     inv = client.post(
         "/api/v1/businesses/staff",
         headers=headers_a,
@@ -316,10 +316,18 @@ def test_ai_ultra_rbac_cashier_tenant_isolation_and_prompt_injection(client: Tes
             "full_name": "Counter Staff",
             "email": "cashier_sec_a@smartstock.in",
             "role": "CASHIER",
-            "temp_password": "CashierPass123!",
         },
     )
-    assert inv.status_code == 200
+    assert inv.status_code == 201, inv.text
+    acc = client.post(
+        "/api/v1/auth/invitations/accept",
+        json={
+            "token": inv.json()["invite_token"],
+            "full_name": "Counter Staff",
+            "password": "CashierPass123!",
+        },
+    )
+    assert acc.status_code == 200, acc.text
     login_c = client.post("/api/v1/auth/login", json={"email": "cashier_sec_a@smartstock.in", "password": "CashierPass123!"})
     headers_c = {"Authorization": f"Bearer {login_c.json()['access_token']}"}
 

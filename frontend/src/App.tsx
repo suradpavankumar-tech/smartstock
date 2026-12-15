@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { LanguageProvider, useLanguage } from "./context/LanguageContext";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -9,7 +9,8 @@ import { Header } from "./components/Header";
 import { BottomNav } from "./components/common/BottomNav";
 import { MobileMoreMenu } from "./components/common/MobileMoreMenu";
 import { FloatingAiLauncher } from "./components/ai/FloatingAiLauncher";
-import { AIModeType } from "./types";
+import { AIModeType, InvitationPreview } from "./types";
+import { api } from "./services/api";
 
 // Pages
 import { LandingPage } from "./pages/LandingPage";
@@ -36,7 +37,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 const MainLayout: React.FC = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user, acceptInvitation } = useAuth();
   const [currentTab, setCurrentTab] = useState<NavItemKey>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aiPromptRequest, setAiPromptRequest] = useState<{
@@ -44,6 +45,52 @@ const MainLayout: React.FC = () => {
     mode?: AIModeType;
     nonce: number;
   } | null>(null);
+  const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
+    return new URLSearchParams(window.location.search).get("invite");
+  });
+  const [pendingInvitePreview, setPendingInvitePreview] = useState<InvitationPreview | null>(null);
+  const [acceptingInvite, setAcceptingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || !pendingInviteToken) {
+      setPendingInvitePreview(null);
+      return;
+    }
+    let cancelled = false;
+    api.previewInvitation(pendingInviteToken)
+      .then((res) => {
+        if (!cancelled) setPendingInvitePreview(res);
+      })
+      .catch((err: any) => {
+        if (!cancelled) setInviteError(err.message || "Invitation invalid or expired.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, pendingInviteToken]);
+
+  const dismissPendingInvite = () => {
+    setPendingInviteToken(null);
+    setPendingInvitePreview(null);
+    setInviteError(null);
+    window.history.replaceState({}, "", window.location.pathname);
+  };
+
+  const handleAcceptAuthenticatedInvite = async () => {
+    if (!pendingInviteToken) return;
+    setAcceptingInvite(true);
+    setInviteError(null);
+    try {
+      await acceptInvitation({ token: pendingInviteToken });
+      dismissPendingInvite();
+      setCurrentTab("overview");
+    } catch (err: any) {
+      setInviteError(err.message || "Could not accept invitation.");
+    } finally {
+      setAcceptingInvite(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -149,6 +196,48 @@ const MainLayout: React.FC = () => {
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
       />
+
+      {/* Pending Store Invitation Confirmation Modal for Logged-In Users */}
+      {pendingInviteToken && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-lg font-bold text-white">Store Invitation Confirmation</h3>
+            {pendingInvitePreview ? (
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Signed in as <strong>{user?.email}</strong>. Accept invitation to join{" "}
+                <strong>{pendingInvitePreview.business_name}</strong> as{" "}
+                <strong>{pendingInvitePreview.role}</strong>?
+              </p>
+            ) : (
+              <p className="text-xs text-slate-300">Verifying store invitation...</p>
+            )}
+            {inviteError && (
+              <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                {inviteError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={dismissPendingInvite}
+                className="px-4 py-2 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Dismiss
+              </button>
+              {pendingInvitePreview && pendingInvitePreview.status === "PENDING" && (
+                <button
+                  type="button"
+                  disabled={acceptingInvite}
+                  onClick={handleAcceptAuthenticatedInvite}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs disabled:opacity-50"
+                >
+                  {acceptingInvite ? "Joining..." : "Accept & Join Store"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Persistent SmartStock AI Ultra Floating Launcher on non-AI tabs */}
       <FloatingAiLauncher

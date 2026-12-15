@@ -536,13 +536,31 @@ export const AgentPage: React.FC<AgentPageProps> = ({
   };
 
   const handleApproveAction = async (approvalId: number, note?: string) => {
-    const updated = await api.approveAiAction(approvalId, note);
-    syncUpdatedApproval(updated);
+    try {
+      const updated = await api.approveAiAction(approvalId, note);
+      syncUpdatedApproval(updated);
+    } catch (err) {
+      const latest = await api.getAiApprovals().catch(() => [] as AIApproval[]);
+      const refreshed = latest.find((a) => a.id === approvalId);
+      if (refreshed) {
+        syncUpdatedApproval(refreshed);
+      }
+      throw err;
+    }
   };
 
   const handleRejectAction = async (approvalId: number, note?: string) => {
-    const updated = await api.rejectAiAction(approvalId, note);
-    syncUpdatedApproval(updated);
+    try {
+      const updated = await api.rejectAiAction(approvalId, note);
+      syncUpdatedApproval(updated);
+    } catch (err) {
+      const latest = await api.getAiApprovals().catch(() => [] as AIApproval[]);
+      const refreshed = latest.find((a) => a.id === approvalId);
+      if (refreshed) {
+        syncUpdatedApproval(refreshed);
+      }
+      throw err;
+    }
   };
 
   const handleCopy = (id: number | string, text: string) => {

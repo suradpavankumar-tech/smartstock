@@ -18,6 +18,7 @@ class CashShiftOut(BaseModel):
     user_id: int
     opening_float: float
     cash_sales: float
+    cash_khata_collections: float = 0.0
     cash_expenses: float
     cash_refunds: float
     expected_cash: float

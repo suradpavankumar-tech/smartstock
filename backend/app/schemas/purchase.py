@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, EmailStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
 from typing import Optional, List
 from datetime import datetime, date
 from app.models.purchase import POStatusEnum
@@ -78,12 +78,38 @@ class POItemOut(BaseModel):
     unit: Optional[str] = "piece"
     quantity_ordered: float
     quantity_received: float
+    remaining_quantity: float = 0.0
     unit_cost: float
     tax_rate_percent: float
     total_cost: float
 
     class Config:
         from_attributes = True
+
+class POReceiptItemOut(BaseModel):
+    id: int
+    purchase_order_item_id: int
+    product_id: int
+    batch_id: Optional[int] = None
+    quantity_received: float
+    unit_cost: float
+    batch_number: Optional[str] = None
+    expiry_date: Optional[date] = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+class POReceiptOut(BaseModel):
+    id: int
+    purchase_order_id: int
+    receipt_number: str
+    received_date: Optional[date] = None
+    notes: Optional[str] = None
+    idempotency_key: Optional[str] = None
+    created_at: datetime
+    items: List[POReceiptItemOut] = []
+
+    model_config = ConfigDict(from_attributes=True)
 
 class POOut(BaseModel):
     id: int
@@ -103,16 +129,18 @@ class POOut(BaseModel):
     notes: Optional[str] = None
     created_at: datetime
     items: List[POItemOut] = []
+    receipts: List[POReceiptOut] = []
 
     class Config:
         from_attributes = True
 
 class ReceiptItemInput(BaseModel):
     po_item_id: int
-    quantity_received_now: float = Field(..., gt=0)
+    quantity_received_now: float = Field(..., gt=0, allow_inf_nan=False)
     batch_number: Optional[str] = None
     expiry_date: Optional[date] = None
 
 class POReceiptCreate(BaseModel):
     notes: Optional[str] = None
+    idempotency_key: Optional[str] = Field(default=None, max_length=120)
     items: List[ReceiptItemInput] = Field(..., min_length=1)

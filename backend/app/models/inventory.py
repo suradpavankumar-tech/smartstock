@@ -21,6 +21,7 @@ class StockMovement(Base):
     id = Column(Integer, primary_key=True, index=True)
     business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True, index=True)
     movement_type = Column(Enum(MovementTypeEnum), nullable=False, index=True)
     quantity = Column(Float, nullable=False)  # positive for stock in, negative for stock out
     balance_after = Column(Float, nullable=False)  # stock after movement
@@ -35,4 +36,5 @@ class StockMovement(Base):
 
     business = relationship("Business", back_populates="stock_movements")
     product = relationship("Product", back_populates="stock_movements")
+    batch = relationship("ProductBatch")
     created_by = relationship("User")

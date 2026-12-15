@@ -1,4 +1,5 @@
 import json
+import math
 import uuid
 from datetime import date
 from typing import Any, Dict, List, Optional
@@ -13,8 +14,15 @@ from app.models.inventory import MovementTypeEnum
 from app.models.invoice import Invoice
 from app.models.product import Product
 from app.models.purchase import Supplier
+from app.schemas.customer import KhataPayment
 from app.schemas.purchase import POCreate, POItemCreate
-from app.services.inventory_service import record_stock_movement
+from app.services.inventory_service import (
+    add_batch_stock,
+    deduct_batches_fefo,
+    ensure_opening_batch_consistency,
+    sqlite_write_guard,
+)
+from app.services.khata_service import record_customer_payment
 from app.services.purchase_service import create_purchase_order
 from app.smartstock_ai.security.guard import can_approve_action, is_tool_allowed
 
@@ -34,6 +42,7 @@ def create_approval_request(
     payload: Dict[str, Any],
     conversation_id: Optional[int] = None,
     task_id: Optional[int] = None,
+    idempotency_key: Optional[str] = None,
 ) -> AIApproval:
     """Persists an immutable PENDING approval draft — NEVER mutates business data before user confirmation."""
     if not is_tool_allowed(ctx.membership.role.value, action_type):
@@ -41,6 +50,12 @@ def create_approval_request(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Role '{ctx.membership.role.value}' is not authorized to propose '{action_type}'.",
         )
+
+    clean_key = (idempotency_key or "").strip() if idempotency_key is not None else ""
+    if idempotency_key is not None and not clean_key:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="idempotency_key cannot be blank")
+    if clean_key and len(clean_key) > 120:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="idempotency_key exceeds 120 characters")
 
     approval = AIApproval(
         business_id=ctx.business.id,
@@ -52,7 +67,7 @@ def create_approval_request(
         summary=summary,
         preview_json=json.dumps(preview, default=str),
         payload_json=json.dumps(payload, default=str),
-        idempotency_key=_new_idempotency_key(action_type),
+        idempotency_key=clean_key or _new_idempotency_key(action_type),
         status="PENDING",
     )
     db.add(approval)
@@ -449,6 +464,364 @@ def build_document_import_draft(
     )
 
 
+def _require_int(value: Any, field_name: str) -> int:
+    if isinstance(value, bool) or value is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} must be a valid integer",
+        )
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} must be a valid integer",
+        )
+
+
+def _require_finite_float(value: Any, field_name: str) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} must be a valid number",
+        )
+    if not math.isfinite(parsed):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{field_name} must be finite",
+        )
+    return parsed
+
+
+def _prepare_and_validate_payload(
+    action_type: str,
+    payload_json: Optional[str],
+    edited_payload: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    payload = json.loads(payload_json or "{}")
+    if edited_payload is not None:
+        if not isinstance(edited_payload, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="edited_payload must be an object",
+            )
+        payload = {**payload, **edited_payload}
+
+    if action_type == "CREATE_PURCHASE_ORDER":
+        items = payload.get("items")
+        if not isinstance(items, list) or not items:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="CREATE_PURCHASE_ORDER requires at least one item",
+            )
+        _require_int(payload.get("supplier_id"), "supplier_id")
+        for it in items:
+            if not isinstance(it, dict):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Each PO item must be an object")
+            _require_int(it.get("product_id"), "product_id")
+            if _require_finite_float(it.get("quantity_ordered"), "quantity_ordered") <= 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="quantity_ordered must be positive")
+            if _require_finite_float(it.get("unit_cost"), "unit_cost") < 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="unit_cost cannot be negative")
+            if _require_finite_float(it.get("tax_rate_percent", 0.0), "tax_rate_percent") < 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="tax_rate_percent cannot be negative")
+
+    elif action_type == "ADJUST_STOCK":
+        _require_int(payload.get("product_id"), "product_id")
+        qty_delta = _require_finite_float(payload.get("quantity_delta"), "quantity_delta")
+        if qty_delta == 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quantity delta must be non-zero")
+
+    elif action_type == "UPDATE_PRODUCT_PRICE":
+        _require_int(payload.get("product_id"), "product_id")
+        new_sp = _require_finite_float(payload.get("new_selling_price"), "new_selling_price")
+        if new_sp < 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="new_selling_price cannot be negative")
+        if payload.get("new_purchase_cost") is not None:
+            new_pc = _require_finite_float(payload.get("new_purchase_cost"), "new_purchase_cost")
+            if new_pc < 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="new_purchase_cost cannot be negative")
+
+    elif action_type == "RECORD_EXPENSE":
+        title = str(payload.get("title") or "").strip()
+        if not title:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Expense title is required")
+        if _require_finite_float(payload.get("amount"), "amount") <= 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Expense amount must be positive")
+
+    elif action_type == "RECORD_KHATA_PAYMENT":
+        _require_int(payload.get("customer_id"), "customer_id")
+        if _require_finite_float(payload.get("amount"), "amount") <= 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Khata payment amount must be positive")
+        if payload.get("invoice_id") is not None:
+            _require_int(payload.get("invoice_id"), "invoice_id")
+
+    elif action_type == "IMPORT_DOCUMENT_ITEMS":
+        items = payload.get("items")
+        if not isinstance(items, list) or not items:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No items to import")
+        for it in items:
+            if not isinstance(it, dict):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Each import item must be an object")
+            _require_int(it.get("product_id"), "product_id")
+            if _require_finite_float(it.get("quantity"), "quantity") <= 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Import item quantity must be positive")
+            if it.get("unit_cost") is not None and _require_finite_float(it.get("unit_cost"), "unit_cost") < 0:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Import unit_cost cannot be negative")
+
+    elif action_type == "ENABLE_WORKFLOW":
+        _require_int(payload.get("workflow_id"), "workflow_id")
+
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported approval action type: {action_type}")
+
+    return payload
+
+
+def _execute_action_domain_writes(
+    db: Session,
+    ctx: TenantContext,
+    idempotency_key: str,
+    action_type: str,
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Runs all domain mutations for an approved AI action inside the caller's single uncommitted transaction."""
+    if action_type == "CREATE_PURCHASE_ORDER":
+        po_in = POCreate(
+            supplier_id=int(payload["supplier_id"]),
+            notes=payload.get("notes"),
+            items=[
+                POItemCreate(
+                    product_id=int(it["product_id"]),
+                    quantity_ordered=float(it["quantity_ordered"]),
+                    unit_cost=float(it["unit_cost"]),
+                    tax_rate_percent=float(it.get("tax_rate_percent", 0.0)),
+                )
+                for it in payload["items"]
+            ],
+        )
+        po = create_purchase_order(db, ctx.business.id, ctx.user.id, po_in, commit=False)
+        return {
+            "purchase_order_id": po.id,
+            "po_number": po.po_number,
+            "status": po.status.value,
+            "total_amount": po.total_amount,
+            "items_count": len(po.items),
+        }
+
+    if action_type == "ADJUST_STOCK":
+        prod = (
+            db.query(Product)
+            .filter(
+                Product.id == int(payload["product_id"]),
+                Product.business_id == ctx.business.id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if not prod:
+            raise HTTPException(status_code=404, detail="Target product not found")
+        mv_type_str = payload.get("movement_type", "AUDIT_CORRECTION")
+        mv_type = (
+            MovementTypeEnum[mv_type_str]
+            if mv_type_str in MovementTypeEnum.__members__
+            else MovementTypeEnum.AUDIT_CORRECTION
+        )
+        qty_delta = float(payload["quantity_delta"])
+        if qty_delta < 0:
+            allocs = deduct_batches_fefo(
+                db=db,
+                business_id=ctx.business.id,
+                product=prod,
+                quantity_needed=abs(qty_delta),
+                movement_type=mv_type,
+                unit_cost=prod.purchase_cost,
+                reference_type="ai_approval",
+                reference_id=idempotency_key,
+                reason=payload.get("reason") or "Approved via SmartStock AI Ultra",
+                user_id=ctx.user.id,
+                allow_expired=(mv_type == MovementTypeEnum.DAMAGE_WASTAGE),
+            )
+            mv = allocs[-1][2]
+        else:
+            ensure_opening_batch_consistency(db=db, business_id=ctx.business.id, product=prod)
+            _batch, mv = add_batch_stock(
+                db=db,
+                business_id=ctx.business.id,
+                product=prod,
+                quantity=qty_delta,
+                unit_cost=prod.purchase_cost,
+                movement_type=mv_type,
+                batch_number=f"AI-ADJ-{idempotency_key[:16]}",
+                reference_type="ai_approval",
+                reference_id=idempotency_key,
+                reason=payload.get("reason") or "Approved via SmartStock AI Ultra",
+                user_id=ctx.user.id,
+            )
+        db.flush()
+        return {
+            "movement_id": mv.id,
+            "product_id": prod.id,
+            "product_name": prod.name,
+            "new_stock_balance": prod.current_stock,
+        }
+
+    if action_type == "UPDATE_PRODUCT_PRICE":
+        prod = (
+            db.query(Product)
+            .filter(
+                Product.id == int(payload["product_id"]),
+                Product.business_id == ctx.business.id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if not prod:
+            raise HTTPException(status_code=404, detail="Product not found")
+        old_price = prod.selling_price
+        old_cost = prod.purchase_cost
+        prod.selling_price = round(float(payload["new_selling_price"]), 2)
+        if payload.get("new_purchase_cost") is not None:
+            prod.purchase_cost = round(float(payload["new_purchase_cost"]), 2)
+        db.flush()
+        return {
+            "product_id": prod.id,
+            "product_name": prod.name,
+            "old_selling_price": old_price,
+            "new_selling_price": prod.selling_price,
+            "old_purchase_cost": old_cost,
+            "new_purchase_cost": prod.purchase_cost,
+        }
+
+    if action_type == "RECORD_EXPENSE":
+        exp = Expense(
+            business_id=ctx.business.id,
+            category=ExpenseCategoryEnum(payload.get("category", "OTHER")),
+            title=str(payload["title"]).strip(),
+            amount=round(float(payload["amount"]), 2),
+            payment_method=str(payload.get("payment_method", "CASH")).upper(),
+            expense_date=date.fromisoformat(payload["expense_date"]) if payload.get("expense_date") else date.today(),
+            notes=payload.get("notes") or f"Recorded via AI Approval {idempotency_key}",
+            created_by_user_id=ctx.user.id,
+        )
+        db.add(exp)
+        db.flush()
+        return {
+            "expense_id": exp.id,
+            "title": exp.title,
+            "amount": exp.amount,
+            "category": exp.category.value,
+        }
+
+    if action_type == "RECORD_KHATA_PAYMENT":
+        cust_before = (
+            db.query(Customer)
+            .filter(
+                Customer.id == int(payload["customer_id"]),
+                Customer.business_id == ctx.business.id,
+            )
+            .first()
+        )
+        old_bal = round(float(cust_before.outstanding_balance or 0.0), 2) if cust_before else 0.0
+        khata_in = KhataPayment(
+            amount=float(payload["amount"]),
+            payment_method=str(payload.get("payment_method", "CASH")).upper(),
+            note=payload.get("note") or f"Collected via AI Approval {idempotency_key}",
+            invoice_id=int(payload["invoice_id"]) if payload.get("invoice_id") is not None else None,
+            idempotency_key=f"ai_appr_{idempotency_key}",
+        )
+        payment = record_customer_payment(
+            db=db,
+            business_id=ctx.business.id,
+            customer_id=int(payload["customer_id"]),
+            user_id=ctx.user.id,
+            data=khata_in,
+            commit=False,
+        )
+        cust = payment.customer
+        db.flush()
+        return {
+            "payment_id": payment.id,
+            "customer_id": cust.id,
+            "customer_name": cust.name,
+            "amount_paid": payment.amount,
+            "payment_method": payment.payment_method,
+            "allocations_count": len(payment.allocations),
+            "legacy_applied": payment.unallocated_legacy_applied,
+            "previous_balance": old_bal,
+            "remaining_balance": cust.outstanding_balance,
+        }
+
+    if action_type == "IMPORT_DOCUMENT_ITEMS":
+        items = payload.get("items", [])
+        product_ids = sorted({int(it["product_id"]) for it in items})
+        locked_prods: Dict[int, Product] = {}
+        for pid in product_ids:
+            prod = (
+                db.query(Product)
+                .filter(Product.id == pid, Product.business_id == ctx.business.id)
+                .with_for_update()
+                .first()
+            )
+            if not prod:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Import product ID {pid} not found in workspace",
+                )
+            ensure_opening_batch_consistency(db=db, business_id=ctx.business.id, product=prod)
+            locked_prods[pid] = prod
+
+        updated_skus = []
+        for it in items:
+            pid = int(it["product_id"])
+            prod = locked_prods[pid]
+            qty = float(it["quantity"])
+            unit_cost = float(it.get("unit_cost") or prod.purchase_cost)
+            add_batch_stock(
+                db=db,
+                business_id=ctx.business.id,
+                product=prod,
+                quantity=qty,
+                unit_cost=unit_cost,
+                movement_type=MovementTypeEnum.PURCHASE_RECEIVE,
+                batch_number=f"AI-DOC-{payload.get('document_id')}-{prod.id}",
+                reference_type="ai_document",
+                reference_id=str(payload.get("document_id")),
+                reason=f"Imported from approved AI Document #{payload.get('document_id')}",
+                user_id=ctx.user.id,
+            )
+            updated_skus.append(
+                {
+                    "product_id": prod.id,
+                    "product_name": prod.name,
+                    "added_qty": qty,
+                    "new_stock": prod.current_stock,
+                }
+            )
+        db.flush()
+        return {"imported_count": len(updated_skus), "updated_items": updated_skus}
+
+    if action_type == "ENABLE_WORKFLOW":
+        wf = (
+            db.query(AIWorkflow)
+            .filter(
+                AIWorkflow.id == int(payload["workflow_id"]),
+                AIWorkflow.business_id == ctx.business.id,
+            )
+            .with_for_update()
+            .first()
+        )
+        if not wf:
+            raise HTTPException(status_code=404, detail="Workflow not found")
+        wf.is_active = True
+        db.flush()
+        return {"workflow_id": wf.id, "name": wf.name, "is_active": True}
+
+    raise HTTPException(status_code=400, detail=f"Unsupported approval action type: {action_type}")
+
+
 def execute_approved_action(
     db: Session,
     ctx: TenantContext,
@@ -457,223 +830,176 @@ def execute_approved_action(
     edited_payload: Optional[Dict[str, Any]] = None,
 ) -> AIApproval:
     """Executes an approved AIAction atomically, idempotently, and with full audit logging."""
-    if approval.business_id != ctx.business.id:
+    approval_id = approval.id
+    approval_business_id = approval.business_id
+    approval_action_type = approval.action_type
+
+    if approval_business_id != ctx.business.id:
         raise HTTPException(status_code=404, detail="Approval request not found")
 
-    if not can_approve_action(ctx.membership.role.value, approval.action_type):
+    if not can_approve_action(ctx.membership.role.value, approval_action_type):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Role '{ctx.membership.role.value}' is not authorized to approve '{approval.action_type}'.",
+            detail=f"Role '{ctx.membership.role.value}' is not authorized to approve '{approval_action_type}'.",
         )
 
-    # Strict idempotency: never execute twice
-    if approval.status == "EXECUTED":
-        return approval
-    if approval.status == "REJECTED":
-        raise HTTPException(status_code=409, detail="Cannot approve an already rejected request")
-
-    payload = json.loads(approval.payload_json or "{}")
-    if edited_payload and isinstance(edited_payload, dict):
-        payload.update(edited_payload)
-        approval.payload_json = json.dumps(payload, default=str)
-
-    result: Dict[str, Any] = {}
-    action_type = approval.action_type
-
-    try:
-        if action_type == "CREATE_PURCHASE_ORDER":
-            po_in = POCreate(
-                supplier_id=int(payload["supplier_id"]),
-                notes=payload.get("notes"),
-                items=[
-                    POItemCreate(
-                        product_id=int(it["product_id"]),
-                        quantity_ordered=float(it["quantity_ordered"]),
-                        unit_cost=float(it["unit_cost"]),
-                        tax_rate_percent=float(it.get("tax_rate_percent", 0.0)),
-                    )
-                    for it in payload["items"]
-                ],
+    with sqlite_write_guard(db):
+        current = (
+            db.query(AIApproval)
+            .filter(
+                AIApproval.id == approval_id,
+                AIApproval.business_id == ctx.business.id,
             )
-            po = create_purchase_order(db, ctx.business.id, ctx.user.id, po_in)
-            result = {
-                "purchase_order_id": po.id,
-                "po_number": po.po_number,
-                "status": po.status.value,
-                "total_amount": po.total_amount,
-                "items_count": len(po.items),
-            }
+            .first()
+        )
+        if not current:
+            raise HTTPException(status_code=404, detail="Approval request not found")
 
-        elif action_type == "ADJUST_STOCK":
-            prod = db.query(Product).filter(
-                Product.id == int(payload["product_id"]),
-                Product.business_id == ctx.business.id,
-            ).first()
-            if not prod:
-                raise HTTPException(status_code=404, detail="Target product not found")
-            mv_type_str = payload.get("movement_type", "AUDIT_CORRECTION")
-            mv_type = MovementTypeEnum[mv_type_str] if mv_type_str in MovementTypeEnum.__members__ else MovementTypeEnum.AUDIT_CORRECTION
-            mv = record_stock_movement(
+        if current.status == "EXECUTED":
+            return current
+        if current.status == "EXECUTING":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Approval request is currently executing; please wait and refresh",
+            )
+        if current.status == "REJECTED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot approve an already rejected request",
+            )
+
+        effective_payload = _prepare_and_validate_payload(
+            current.action_type,
+            current.payload_json,
+            edited_payload,
+        )
+        action_type = current.action_type
+        key = current.idempotency_key
+        claim_now = utc_now()
+
+        # Conditional atomic claim inside the same DB transaction:
+        # On PostgreSQL, UPDATE acquires a row-level exclusive lock until commit/rollback;
+        # on SQLite, sqlite_write_guard serializes concurrent approvers cleanly.
+        claimed_rows = (
+            db.query(AIApproval)
+            .filter(
+                AIApproval.id == approval_id,
+                AIApproval.business_id == ctx.business.id,
+                AIApproval.status.in_(("PENDING", "FAILED")),
+            )
+            .update(
+                {
+                    "status": "EXECUTING",
+                    "approved_by_user_id": ctx.user.id,
+                    "decision_note": decision_note,
+                    "decided_at": claim_now,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.flush()
+
+        if claimed_rows == 0:
+            db.expire_all()
+            latest = (
+                db.query(AIApproval)
+                .filter(
+                    AIApproval.id == approval_id,
+                    AIApproval.business_id == ctx.business.id,
+                )
+                .first()
+            )
+            if latest and latest.status == "EXECUTED":
+                return latest
+            if latest and latest.status == "EXECUTING":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Approval request is currently executing; please wait and refresh",
+                )
+            if latest and latest.status == "REJECTED":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Cannot approve an already rejected request",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Approval request state changed concurrently",
+            )
+
+        try:
+            result = _execute_action_domain_writes(
+                db=db,
+                ctx=ctx,
+                idempotency_key=key,
+                action_type=action_type,
+                payload=effective_payload,
+            )
+
+            done_now = utc_now()
+            locked_appr = (
+                db.query(AIApproval)
+                .filter(
+                    AIApproval.id == approval_id,
+                    AIApproval.business_id == ctx.business.id,
+                )
+                .first()
+            )
+            locked_appr.payload_json = json.dumps(effective_payload, default=str)
+            locked_appr.status = "EXECUTED"
+            locked_appr.approved_by_user_id = ctx.user.id
+            locked_appr.decision_note = decision_note
+            locked_appr.decided_at = done_now
+            locked_appr.executed_at = done_now
+            locked_appr.execution_result_json = json.dumps(result, default=str)
+
+            record_audit_log(
                 db=db,
                 business_id=ctx.business.id,
-                product_id=prod.id,
-                movement_type=mv_type,
-                quantity=float(payload["quantity_delta"]),
-                unit_cost=prod.purchase_cost,
-                reference_type="ai_approval",
-                reference_id=approval.idempotency_key,
-                reason=payload.get("reason") or "Approved via SmartStock AI Ultra",
                 user_id=ctx.user.id,
+                action=f"AI_EXECUTE_{action_type}",
+                entity_type="ai_approval",
+                entity_id=str(approval_id),
+                details={"idempotency_key": key, "result": result},
+                commit=False,
             )
-            db.flush()
-            result = {
-                "movement_id": mv.id,
-                "product_id": prod.id,
-                "product_name": prod.name,
-                "new_stock_balance": prod.current_stock,
-            }
 
-        elif action_type == "UPDATE_PRODUCT_PRICE":
-            prod = db.query(Product).filter(
-                Product.id == int(payload["product_id"]),
-                Product.business_id == ctx.business.id,
-            ).first()
-            if not prod:
-                raise HTTPException(status_code=404, detail="Product not found")
-            old_price = prod.selling_price
-            old_cost = prod.purchase_cost
-            prod.selling_price = round(float(payload["new_selling_price"]), 2)
-            if payload.get("new_purchase_cost") is not None:
-                prod.purchase_cost = round(float(payload["new_purchase_cost"]), 2)
-            db.flush()
-            result = {
-                "product_id": prod.id,
-                "product_name": prod.name,
-                "old_selling_price": old_price,
-                "new_selling_price": prod.selling_price,
-                "old_purchase_cost": old_cost,
-                "new_purchase_cost": prod.purchase_cost,
-            }
+            db.commit()
+            db.refresh(locked_appr)
+            return locked_appr
 
-        elif action_type == "RECORD_EXPENSE":
-            exp = Expense(
-                business_id=ctx.business.id,
-                category=ExpenseCategoryEnum(payload.get("category", "OTHER")),
-                title=str(payload["title"]).strip(),
-                amount=round(float(payload["amount"]), 2),
-                payment_method=str(payload.get("payment_method", "CASH")).upper(),
-                expense_date=date.fromisoformat(payload["expense_date"]) if payload.get("expense_date") else date.today(),
-                notes=payload.get("notes") or f"Recorded via AI Approval {approval.idempotency_key}",
-                created_by_user_id=ctx.user.id,
-            )
-            db.add(exp)
-            db.flush()
-            result = {
-                "expense_id": exp.id,
-                "title": exp.title,
-                "amount": exp.amount,
-                "category": exp.category.value,
-            }
-
-        elif action_type == "RECORD_KHATA_PAYMENT":
-            cust = db.query(Customer).filter(
-                Customer.id == int(payload["customer_id"]),
-                Customer.business_id == ctx.business.id,
-            ).first()
-            if not cust:
-                raise HTTPException(status_code=404, detail="Customer not found")
-            amt = round(float(payload["amount"]), 2)
-            old_bal = round(float(cust.outstanding_balance or 0.0), 2)
-            cust.outstanding_balance = round(max(0.0, old_bal - amt), 2)
-            if cust.outstanding_balance == 0.0:
-                due_invs = (
-                    db.query(Invoice)
-                    .filter(Invoice.customer_id == cust.id, Invoice.business_id == ctx.business.id, Invoice.payment_status == "DUE")
-                    .all()
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception as exc:
+            db.rollback()
+            try:
+                failed_appr = (
+                    db.query(AIApproval)
+                    .filter(
+                        AIApproval.id == approval_id,
+                        AIApproval.business_id == ctx.business.id,
+                    )
+                    .first()
                 )
-                for inv in due_invs:
-                    inv.payment_status = "PAID"
-            db.flush()
-            result = {
-                "customer_id": cust.id,
-                "customer_name": cust.name,
-                "amount_paid": amt,
-                "previous_balance": old_bal,
-                "remaining_balance": cust.outstanding_balance,
-            }
-
-        elif action_type == "IMPORT_DOCUMENT_ITEMS":
-            updated_skus = []
-            for it in payload.get("items", []):
-                prod = db.query(Product).filter(
-                    Product.id == int(it["product_id"]),
-                    Product.business_id == ctx.business.id,
-                ).first()
-                if not prod:
-                    continue
-                qty = float(it.get("quantity", 0))
-                unit_cost = float(it.get("unit_cost") or prod.purchase_cost)
-                if qty > 0:
-                    record_stock_movement(
+                if failed_appr and failed_appr.status != "EXECUTED":
+                    failed_appr.status = "FAILED"
+                    failed_appr.approved_by_user_id = ctx.user.id
+                    failed_appr.decision_note = f"Execution failed: {str(exc)[:400]}"
+                    failed_appr.decided_at = utc_now()
+                    record_audit_log(
                         db=db,
                         business_id=ctx.business.id,
-                        product_id=prod.id,
-                        movement_type=MovementTypeEnum.PURCHASE_RECEIVE,
-                        quantity=qty,
-                        unit_cost=unit_cost,
-                        reference_type="ai_document",
-                        reference_id=str(payload.get("document_id")),
-                        reason=f"Imported from approved AI Document #{payload.get('document_id')}",
                         user_id=ctx.user.id,
+                        action=f"AI_FAILED_{action_type}",
+                        entity_type="ai_approval",
+                        entity_id=str(approval_id),
+                        details={"idempotency_key": key, "error": str(exc)[:300]},
+                        commit=False,
                     )
-                    updated_skus.append({"product_id": prod.id, "product_name": prod.name, "added_qty": qty, "new_stock": prod.current_stock})
-            db.flush()
-            result = {"imported_count": len(updated_skus), "updated_items": updated_skus}
-
-        elif action_type == "ENABLE_WORKFLOW":
-            wf = db.query(AIWorkflow).filter(
-                AIWorkflow.id == int(payload["workflow_id"]),
-                AIWorkflow.business_id == ctx.business.id,
-            ).first()
-            if not wf:
-                raise HTTPException(status_code=404, detail="Workflow not found")
-            wf.is_active = True
-            db.flush()
-            result = {"workflow_id": wf.id, "name": wf.name, "is_active": True}
-
-        else:
-            raise HTTPException(status_code=400, detail=f"Unsupported approval action type: {action_type}")
-
-        now = utc_now()
-        approval.status = "EXECUTED"
-        approval.approved_by_user_id = ctx.user.id
-        approval.decision_note = decision_note
-        approval.decided_at = now
-        approval.executed_at = now
-        approval.execution_result_json = json.dumps(result, default=str)
-        db.commit()
-        db.refresh(approval)
-
-        record_audit_log(
-            db=db,
-            business_id=ctx.business.id,
-            user_id=ctx.user.id,
-            action=f"AI_EXECUTE_{action_type}",
-            entity_type="ai_approval",
-            entity_id=str(approval.id),
-            details={"idempotency_key": approval.idempotency_key, "result": result},
-        )
-        return approval
-
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as exc:
-        db.rollback()
-        approval.status = "FAILED"
-        approval.decision_note = str(exc)
-        db.commit()
-        raise HTTPException(status_code=400, detail=f"Execution failed safely: {exc}")
+                    db.commit()
+            except Exception:
+                db.rollback()
+            raise HTTPException(status_code=400, detail=f"Execution failed safely: {exc}")
 
 
 def reject_approval_action(
@@ -682,24 +1008,80 @@ def reject_approval_action(
     approval: AIApproval,
     decision_note: Optional[str] = None,
 ) -> AIApproval:
-    if approval.business_id != ctx.business.id:
-        raise HTTPException(status_code=404, detail="Approval request not found")
-    if approval.status == "EXECUTED":
-        raise HTTPException(status_code=409, detail="Cannot reject an already executed action")
-    approval.status = "REJECTED"
-    approval.approved_by_user_id = ctx.user.id
-    approval.decision_note = decision_note or "Rejected by user"
-    approval.decided_at = utc_now()
-    db.commit()
-    db.refresh(approval)
+    approval_id = approval.id
+    approval_business_id = approval.business_id
+    approval_action_type = approval.action_type
 
-    record_audit_log(
-        db=db,
-        business_id=ctx.business.id,
-        user_id=ctx.user.id,
-        action=f"AI_REJECT_{approval.action_type}",
-        entity_type="ai_approval",
-        entity_id=str(approval.id),
-        details={"reason": approval.decision_note},
-    )
-    return approval
+    if approval_business_id != ctx.business.id:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+
+    if not can_approve_action(ctx.membership.role.value, approval_action_type):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{ctx.membership.role.value}' cannot reject '{approval_action_type}' requests.",
+        )
+
+    with sqlite_write_guard(db):
+        note_val = decision_note or "Rejected by user"
+        now = utc_now()
+        claimed_rows = (
+            db.query(AIApproval)
+            .filter(
+                AIApproval.id == approval_id,
+                AIApproval.business_id == ctx.business.id,
+                AIApproval.status.in_(("PENDING", "FAILED")),
+            )
+            .update(
+                {
+                    "status": "REJECTED",
+                    "approved_by_user_id": ctx.user.id,
+                    "decision_note": note_val,
+                    "decided_at": now,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.flush()
+
+        if claimed_rows == 0:
+            db.expire_all()
+            latest = (
+                db.query(AIApproval)
+                .filter(
+                    AIApproval.id == approval_id,
+                    AIApproval.business_id == ctx.business.id,
+                )
+                .first()
+            )
+            if not latest:
+                raise HTTPException(status_code=404, detail="Approval request not found")
+            if latest.status == "REJECTED":
+                return latest
+            if latest.status == "EXECUTING":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Cannot reject an action that is currently executing",
+                )
+            raise HTTPException(status_code=409, detail="Cannot reject an already executed action")
+
+        updated = (
+            db.query(AIApproval)
+            .filter(
+                AIApproval.id == approval_id,
+                AIApproval.business_id == ctx.business.id,
+            )
+            .first()
+        )
+        record_audit_log(
+            db=db,
+            business_id=ctx.business.id,
+            user_id=ctx.user.id,
+            action=f"AI_REJECT_{updated.action_type}",
+            entity_type="ai_approval",
+            entity_id=str(updated.id),
+            details={"reason": updated.decision_note},
+            commit=False,
+        )
+        db.commit()
+        db.refresh(updated)
+        return updated

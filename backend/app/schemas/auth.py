@@ -1,3 +1,4 @@
+from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List
 from app.models.business import RoleEnum
@@ -14,6 +15,7 @@ class TokenPayload(BaseModel):
     sub: Optional[str] = None  # user_id as string
     business_id: Optional[int] = None
     role: Optional[str] = None
+    tv: Optional[int] = None
     exp: Optional[int] = None
 
 class UserRegister(BaseModel):
@@ -33,6 +35,28 @@ class UserLogin(BaseModel):
 
 class SwitchBusinessRequest(BaseModel):
     business_id: int
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=8)
+
+class ChangePasswordResponse(BaseModel):
+    message: str
+    access_token: str
+    token_type: str = "bearer"
+
+class InvitationPreviewOut(BaseModel):
+    business_name: str
+    role: RoleEnum
+    masked_email: str
+    full_name: str
+    status: str
+    expires_at: datetime
+
+class InvitationAcceptRequest(BaseModel):
+    token: str = Field(..., min_length=16)
+    full_name: Optional[str] = None
+    password: Optional[str] = None
 
 class UserOut(BaseModel):
     id: int

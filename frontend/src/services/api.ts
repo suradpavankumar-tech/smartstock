@@ -1,6 +1,6 @@
 import {
-  User, Business, BusinessSummary, StaffMember, Role, Category, Product, ProductBatch, StockMovement,
-  Invoice, Supplier, PurchaseOrder, Customer, Expense, FinancialSummary,
+  User, Business, BusinessSummary, StaffMember, StaffInvitation, InvitationPreview, Role, Category, Product, ProductBatch, StockMovement,
+  Invoice, Supplier, PurchaseOrder, Customer, CustomerPayment, Expense, FinancialSummary,
   DailySalesPoint, ProductPerformancePoint, CategoryPerformancePoint,
   StockAgeingReport, ProductForecastReport, ForecastItemDetail,
   ReorderRecommendation, ReconciliationSession, ReconciliationItem,
@@ -94,6 +94,24 @@ class ApiService {
     });
   }
 
+  async changePassword(currentPassword: string, newPassword: string): Promise<{ message: string; access_token: string; token_type: string }> {
+    return this.request("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+  }
+
+  async previewInvitation(token: string): Promise<InvitationPreview> {
+    return this.request(`/auth/invitations/preview?token=${encodeURIComponent(token)}`);
+  }
+
+  async acceptInvitation(data: { token: string; full_name?: string; password?: string }): Promise<{ access_token: string; user_id: number; business_id: number; role: string; business_name: string }> {
+    return this.request("/auth/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
   // --- Business Profile & Staff ---
   async getBusinessProfile(): Promise<Business> {
     return this.request("/businesses/profile");
@@ -110,10 +128,20 @@ class ApiService {
     return this.request("/businesses/staff");
   }
 
-  async inviteStaff(data: { email: string; full_name: string; phone?: string; role: Role; temp_password?: string }): Promise<StaffMember> {
+  async getStaffInvitations(): Promise<StaffInvitation[]> {
+    return this.request("/businesses/staff/invitations");
+  }
+
+  async inviteStaff(data: { email: string; full_name: string; phone?: string; role: Role }): Promise<StaffInvitation> {
     return this.request("/businesses/staff", {
       method: "POST",
       body: JSON.stringify(data),
+    });
+  }
+
+  async revokeStaffInvitation(invitationId: number): Promise<{ message: string }> {
+    return this.request(`/businesses/staff/invitations/${invitationId}`, {
+      method: "DELETE",
     });
   }
 
@@ -358,7 +386,17 @@ class ApiService {
     });
   }
 
-  async recordCustomerPayment(customerId: number, data: { amount: number; payment_method?: string; note?: string }): Promise<Customer> {
+  async recordCustomerPayment(
+    customerId: number,
+    data: {
+      amount: number;
+      payment_method?: string;
+      note?: string;
+      invoice_id?: number;
+      allocations?: Array<{ invoice_id: number; amount: number }>;
+      idempotency_key?: string;
+    }
+  ): Promise<Customer> {
     return this.request(`/customers/${customerId}/payment`, {
       method: "POST",
       body: JSON.stringify(data),
@@ -367,6 +405,21 @@ class ApiService {
 
   async getCustomerInvoices(customerId: number): Promise<Invoice[]> {
     return this.request(`/customers/${customerId}/invoices`);
+  }
+
+  async getCustomerPayments(customerId: number): Promise<CustomerPayment[]> {
+    return this.request(`/customers/${customerId}/payments`);
+  }
+
+  async reverseCustomerPayment(
+    customerId: number,
+    paymentId: number,
+    reason?: string
+  ): Promise<CustomerPayment> {
+    return this.request(`/customers/${customerId}/payments/${paymentId}/reverse`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
   }
 
   async getExpenses(): Promise<Expense[]> {

@@ -1,10 +1,10 @@
-from app.models.business import Business, BusinessMembership, RoleEnum, TaxModeEnum
+from app.models.business import Business, BusinessMembership, StaffInvitation, RoleEnum, TaxModeEnum
 from app.models.user import User
 from app.models.product import Category, Product, ProductBatch
 from app.models.inventory import StockMovement, MovementTypeEnum
-from app.models.invoice import Invoice, InvoiceItem, SalesReturn, SalesReturnItem, PaymentMethodEnum, InvoiceStatusEnum
-from app.models.purchase import Supplier, PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, POStatusEnum
-from app.models.customer import Customer
+from app.models.invoice import Invoice, InvoiceItem, InvoiceItemBatchAllocation, SalesReturn, SalesReturnItem, PaymentMethodEnum, InvoiceStatusEnum
+from app.models.purchase import Supplier, PurchaseOrder, PurchaseOrderItem, PurchaseReceipt, PurchaseReceiptItem, POStatusEnum
+from app.models.customer import Customer, CustomerPayment, CustomerPaymentAllocation
 from app.models.expense import Expense, ExpenseCategoryEnum
 from app.models.reconciliation import StockReconciliationSession, StockReconciliationItem, ReconciliationStatusEnum
 from app.models.anomaly import AnomalyAlert, AnomalySeverityEnum, AnomalyStatusEnum
@@ -27,6 +27,7 @@ from app.models.ai import (
 __all__ = [
     "Business",
     "BusinessMembership",
+    "StaffInvitation",
     "RoleEnum",
     "TaxModeEnum",
     "User",
@@ -37,6 +38,7 @@ __all__ = [
     "MovementTypeEnum",
     "Invoice",
     "InvoiceItem",
+    "InvoiceItemBatchAllocation",
     "SalesReturn",
     "SalesReturnItem",
     "PaymentMethodEnum",
@@ -45,8 +47,11 @@ __all__ = [
     "PurchaseOrder",
     "PurchaseOrderItem",
     "PurchaseReceipt",
+    "PurchaseReceiptItem",
     "POStatusEnum",
     "Customer",
+    "CustomerPayment",
+    "CustomerPaymentAllocation",
     "Expense",
     "ExpenseCategoryEnum",
     "StockReconciliationSession",

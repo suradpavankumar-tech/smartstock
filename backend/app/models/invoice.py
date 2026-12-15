@@ -56,6 +56,7 @@ class Invoice(Base):
     created_by = relationship("User")
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
     returns = relationship("SalesReturn", back_populates="invoice", cascade="all, delete-orphan")
+    payment_allocations = relationship("CustomerPaymentAllocation", back_populates="invoice")
 
 class InvoiceItem(Base):
     __tablename__ = "invoice_items"
@@ -77,6 +78,27 @@ class InvoiceItem(Base):
 
     invoice = relationship("Invoice", back_populates="items")
     product = relationship("Product", back_populates="invoice_items")
+    batch_allocations = relationship("InvoiceItemBatchAllocation", back_populates="invoice_item", cascade="all, delete-orphan")
+
+
+class InvoiceItemBatchAllocation(Base):
+    """Tracks exact ProductBatch deductions and return reversals per invoice line."""
+
+    __tablename__ = "invoice_item_batch_allocations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_item_id = Column(Integer, ForeignKey("invoice_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
+    quantity_allocated = Column(Float, nullable=False)
+    quantity_returned = Column(Float, default=0.0, nullable=False)
+    unit_cost = Column(Float, default=0.0, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    invoice = relationship("Invoice")
+    invoice_item = relationship("InvoiceItem", back_populates="batch_allocations")
+    batch = relationship("ProductBatch")
 
 class SalesReturn(Base):
     __tablename__ = "sales_returns"
@@ -85,11 +107,16 @@ class SalesReturn(Base):
     business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
     return_number = Column(String(100), nullable=False)
+    idempotency_key = Column(String(120), nullable=True, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     refund_amount = Column(Float, default=0.0, nullable=False)
     reason = Column(String(255), nullable=False)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("business_id", "idempotency_key", name="uq_sales_return_idempotency"),
+    )
 
     invoice = relationship("Invoice", back_populates="returns")
     created_by = relationship("User")
@@ -101,6 +128,7 @@ class SalesReturnItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     sales_return_id = Column(Integer, ForeignKey("sales_returns.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
+    batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True, index=True)
     quantity = Column(Float, nullable=False)
     refund_unit_price = Column(Float, nullable=False)
     refund_subtotal = Column(Float, nullable=False)
@@ -108,3 +136,4 @@ class SalesReturnItem(Base):
 
     sales_return = relationship("SalesReturn", back_populates="items")
     product = relationship("Product")
+    batch = relationship("ProductBatch")

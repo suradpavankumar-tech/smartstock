@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Enum, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Enum, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -53,6 +53,9 @@ class Business(Base):
 
 class BusinessMembership(Base):
     __tablename__ = "business_memberships"
+    __table_args__ = (
+        UniqueConstraint("user_id", "business_id", name="uq_user_business_membership"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -63,3 +66,32 @@ class BusinessMembership(Base):
 
     user = relationship("User", back_populates="memberships")
     business = relationship("Business", back_populates="memberships")
+
+
+class StaffInvitation(Base):
+    """Explicit opt-in invitation record preventing cross-tenant silent account attachment."""
+
+    __tablename__ = "staff_invitations"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_staff_invitations_token_hash"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
+    invited_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    email = Column(String(255), nullable=False, index=True)
+    full_name = Column(String(255), nullable=False)
+    phone = Column(String(20), nullable=True)
+    role = Column(Enum(RoleEnum), nullable=False)
+    token_hash = Column(String(64), nullable=False)
+    status = Column(String(20), default="PENDING", server_default="PENDING", nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    accepted_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    accepted_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    business = relationship("Business")
+    invited_by = relationship("User", foreign_keys=[invited_by_user_id])
+    accepted_by = relationship("User", foreign_keys=[accepted_by_user_id])

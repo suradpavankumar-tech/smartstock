@@ -13,6 +13,7 @@ class CashShift(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     opening_float = Column(Float, nullable=False)
     cash_sales = Column(Float, default=0.0, nullable=False)
+    cash_khata_collections = Column(Float, default=0.0, nullable=False)
     cash_expenses = Column(Float, default=0.0, nullable=False)
     cash_refunds = Column(Float, default=0.0, nullable=False)
     expected_cash = Column(Float, default=0.0, nullable=False)

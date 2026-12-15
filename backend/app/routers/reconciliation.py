@@ -21,7 +21,7 @@ from app.schemas.reconciliation import (
     ReconciliationItemOut
 )
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.inventory_service import record_stock_movement
+from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, sqlite_write_guard
 
 router = APIRouter(prefix="/reconciliation", tags=["Stock Reconciliation"])
 
@@ -199,37 +199,73 @@ def approve_and_finalize_session(
     ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER])),
     db: Session = Depends(get_db)
 ):
-    s = db.query(StockReconciliationSession).filter(
-        StockReconciliationSession.id == session_id,
-        StockReconciliationSession.business_id == ctx.business.id
-    ).first()
-    if not s:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
-    if s.status != ReconciliationStatusEnum.IN_PROGRESS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Session already finalized")
+    with sqlite_write_guard(db):
+        try:
+            s = db.query(StockReconciliationSession).filter(
+                StockReconciliationSession.id == session_id,
+                StockReconciliationSession.business_id == ctx.business.id
+            ).with_for_update().first()
+            if not s:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+            if s.status != ReconciliationStatusEnum.IN_PROGRESS:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Session already finalized")
 
-    # Apply adjustments for each item with non-zero variance
-    for item in s.items:
-        if not item.adjustment_applied and item.variance_quantity != 0.0:
-            record_stock_movement(
-                db=db,
-                business_id=ctx.business.id,
-                product_id=item.product_id,
-                movement_type=MovementTypeEnum.RECONCILIATION_ADJUSTMENT,
-                quantity=item.variance_quantity,
-                unit_cost=item.unit_cost,
-                reference_type="reconciliation",
-                reference_id=s.session_code,
-                reason=f"Stocktake variance: {item.reason_code or 'Audit adjustment'}",
-                notes=item.notes,
-                user_id=ctx.user.id
-            )
-            item.adjustment_applied = True
+            # Apply adjustments against live locked stock and maintain batch consistency
+            for item in s.items:
+                if item.adjustment_applied:
+                    continue
+                product = db.query(Product).filter(
+                    Product.id == item.product_id,
+                    Product.business_id == ctx.business.id
+                ).with_for_update().first()
+                if not product:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Product ID {item.product_id} not found")
 
-    s.status = ReconciliationStatusEnum.COMPLETED
-    s.completed_at = datetime.utcnow()
-    db.commit()
-    db.refresh(s)
+                live_delta = round(float(item.counted_quantity) - float(product.current_stock), 4)
+                item.expected_quantity = float(product.current_stock)
+                item.variance_quantity = live_delta
+                item.variance_value = round(live_delta * float(item.unit_cost), 2)
+
+                if live_delta < -1e-6:
+                    allow_exp = (item.reason_code or "").upper() in ("EXPIRED", "DAMAGED", "WASTAGE")
+                    deduct_batches_fefo(
+                        db=db,
+                        business_id=ctx.business.id,
+                        product=product,
+                        quantity_needed=abs(live_delta),
+                        movement_type=MovementTypeEnum.RECONCILIATION_ADJUSTMENT,
+                        unit_cost=item.unit_cost,
+                        reference_type="reconciliation",
+                        reference_id=s.session_code,
+                        reason=f"Stocktake variance: {item.reason_code or 'Audit adjustment'}",
+                        notes=item.notes,
+                        user_id=ctx.user.id,
+                        allow_expired=allow_exp,
+                    )
+                elif live_delta > 1e-6:
+                    add_batch_stock(
+                        db=db,
+                        business_id=ctx.business.id,
+                        product=product,
+                        quantity=live_delta,
+                        unit_cost=item.unit_cost,
+                        movement_type=MovementTypeEnum.RECONCILIATION_ADJUSTMENT,
+                        batch_number=f"RECON-{s.session_code}-{item.id}",
+                        reference_type="reconciliation",
+                        reference_id=s.session_code,
+                        reason=f"Stocktake variance: {item.reason_code or 'Audit adjustment'}",
+                        notes=item.notes,
+                        user_id=ctx.user.id,
+                    )
+                item.adjustment_applied = True
+
+            s.status = ReconciliationStatusEnum.COMPLETED
+            s.completed_at = datetime.utcnow()
+            db.commit()
+            db.refresh(s)
+        except Exception:
+            db.rollback()
+            raise
 
     record_audit_log(
         db=db,

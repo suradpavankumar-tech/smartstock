@@ -23,7 +23,7 @@ from app.models.ai import (
 )
 
 revision: str = "001_ai_ultra"
-down_revision: Union[str, None] = None
+down_revision: Union[str, None] = "000_core_erp_baseline"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -51,8 +51,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    for table in reversed(AI_TABLES):
-        if inspector.has_table(table.name):
-            table.drop(bind=bind, checkfirst=True)
+    raise RuntimeError(
+        "Protected baseline revision '001_ai_ultra' cannot be downgraded; "
+        "AI Ultra persistence tables are protected from destructive rollback."
+    )

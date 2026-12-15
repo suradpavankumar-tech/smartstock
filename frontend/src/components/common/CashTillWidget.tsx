@@ -105,7 +105,7 @@ export const CashTillWidget: React.FC<CashTillWidgetProps> = ({
       </div>
 
       {shift ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_minmax(225px,1.75fr)] gap-3 items-end">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[repeat(6,minmax(0,1fr))_minmax(225px,1.75fr)] gap-3 items-end">
           <div>
             <div className="text-[10px] text-[#A1AEBB]">{t("openingFloat")}</div>
             <div className="font-mono font-bold text-sm text-[#F8FAFC]">₹{shift.opening_float.toFixed(2)}</div>
@@ -113,6 +113,12 @@ export const CashTillWidget: React.FC<CashTillWidgetProps> = ({
           <div>
             <div className="text-[10px] text-[#A1AEBB]">{t("cashSales")}</div>
             <div className="font-mono font-bold text-sm text-[#6EE7B7]">₹{shift.cash_sales.toFixed(2)}</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-[#A1AEBB]">Khata Cash</div>
+            <div className="font-mono font-bold text-sm text-[#5EEAD4]">
+              ₹{(shift.cash_khata_collections ?? 0).toFixed(2)}
+            </div>
           </div>
           <div>
             <div className="text-[10px] text-[#A1AEBB]">{t("cashExpenses")}</div>

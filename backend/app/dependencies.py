@@ -31,16 +31,20 @@ def get_current_user(
     payload = decode_access_token(token)
     if payload is None:
         raise credentials_exception
-    user_id_str: str = payload.get("sub")
+    user_id_str = payload.get("sub")
     if user_id_str is None:
         raise credentials_exception
     try:
         user_id = int(user_id_str)
-    except ValueError:
+    except (TypeError, ValueError):
+        raise credentials_exception
+
+    token_version = payload.get("tv")
+    if not isinstance(token_version, int) or isinstance(token_version, bool):
         raise credentials_exception
 
     user = db.query(User).filter(User.id == user_id, User.is_active == True).first()
-    if user is None:
+    if user is None or user.token_version != token_version:
         raise credentials_exception
     return user
 
@@ -52,24 +56,43 @@ def get_tenant_context(
 ) -> TenantContext:
     # 1. Determine target business_id
     target_business_id: Optional[int] = None
-    
-    # Header takes precedence if provided and valid
-    if x_business_id and x_business_id.isdigit():
-        target_business_id = int(x_business_id)
+
+    # Header takes precedence if provided and must be a valid positive integer
+    if x_business_id is not None and x_business_id.strip() != "":
+        cleaned_header = x_business_id.strip()
+        if not cleaned_header.isdigit() or int(cleaned_header) <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid X-Business-ID header"
+            )
+        target_business_id = int(cleaned_header)
     else:
         # Check token payload
         auth_header = request.headers.get("Authorization")
         if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ")[1]
+            token = auth_header.split(" ", 1)[1]
             payload = decode_access_token(token)
-            if payload and payload.get("business_id"):
-                target_business_id = int(payload.get("business_id"))
+            if payload and payload.get("business_id") is not None:
+                try:
+                    target_business_id = int(payload.get("business_id"))
+                except (TypeError, ValueError):
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Could not validate business scope"
+                    )
 
-    # 2. If not specified, look for user's businesses
-    memberships = db.query(BusinessMembership).filter(
-        BusinessMembership.user_id == current_user.id,
-        BusinessMembership.is_active == True
-    ).all()
+    # 2. Look up user's active memberships in active businesses
+    memberships = (
+        db.query(BusinessMembership)
+        .join(Business, Business.id == BusinessMembership.business_id)
+        .filter(
+            BusinessMembership.user_id == current_user.id,
+            BusinessMembership.is_active == True,
+            Business.is_active == True,
+        )
+        .order_by(BusinessMembership.id.asc())
+        .all()
+    )
 
     if not memberships:
         raise HTTPException(
@@ -78,7 +101,7 @@ def get_tenant_context(
         )
 
     membership: Optional[BusinessMembership] = None
-    if target_business_id:
+    if target_business_id is not None:
         membership = next((m for m in memberships if m.business_id == target_business_id), None)
         if not membership:
             raise HTTPException(
@@ -86,7 +109,6 @@ def get_tenant_context(
                 detail="Access denied: You are not an authorized member of this shop"
             )
     else:
-        # Default to the first active business
         membership = memberships[0]
 
     business = db.query(Business).filter(
@@ -120,18 +142,24 @@ def record_audit_log(
     entity_type: Optional[str] = None,
     entity_id: Optional[str] = None,
     details: Optional[dict] = None,
-    ip_address: Optional[str] = None
+    ip_address: Optional[str] = None,
+    commit: bool = True,
 ):
+    log_entry = AuditLog(
+        business_id=business_id,
+        user_id=user_id,
+        action=action,
+        entity_type=entity_type,
+        entity_id=str(entity_id) if entity_id else None,
+        details_json=json.dumps(details) if details else None,
+        ip_address=ip_address,
+    )
+    if not commit:
+        db.add(log_entry)
+        db.flush()
+        return
+
     try:
-        log_entry = AuditLog(
-            business_id=business_id,
-            user_id=user_id,
-            action=action,
-            entity_type=entity_type,
-            entity_id=str(entity_id) if entity_id else None,
-            details_json=json.dumps(details) if details else None,
-            ip_address=ip_address
-        )
         db.add(log_entry)
         db.commit()
     except Exception:

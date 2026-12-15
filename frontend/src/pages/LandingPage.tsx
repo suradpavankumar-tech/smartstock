@@ -1,15 +1,24 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Store, ShieldCheck, TrendingUp, BarChart2, Cpu, CheckCircle2,
   Lock, ArrowRight, Globe
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { api } from "../services/api";
+import { InvitationPreview } from "../types";
 
 export const LandingPage: React.FC = () => {
-  const { login, register } = useAuth();
+  const { login, register, acceptInvitation } = useAuth();
   const { language, setLanguage, t } = useLanguage();
-  
+
+  const [inviteToken, setInviteToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("invite");
+  });
+  const [invitePreview, setInvitePreview] = useState<InvitationPreview | null>(null);
+  const [inviteExistingMode, setInviteExistingMode] = useState(false);
+
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,13 +31,53 @@ export const LandingPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (!inviteToken) {
+      setInvitePreview(null);
+      return;
+    }
+    let cancelled = false;
+    api.previewInvitation(inviteToken)
+      .then((preview) => {
+        if (!cancelled) {
+          setInvitePreview(preview);
+          setFullName(preview.full_name || "");
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setError(err.message || "Invalid or expired staff invitation link.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteToken]);
+
+  const clearInviteQuery = () => {
+    setInviteToken(null);
+    setInvitePreview(null);
+    window.history.replaceState({}, "", window.location.pathname);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
     try {
-      if (isRegisterMode) {
+      if (inviteToken) {
+        if (inviteExistingMode) {
+          await login(email, password);
+          return;
+        }
+        await acceptInvitation({
+          token: inviteToken,
+          full_name: fullName || undefined,
+          password,
+        });
+        clearInviteQuery();
+      } else if (isRegisterMode) {
         await register({
           email,
           password,
@@ -154,14 +203,35 @@ export const LandingPage: React.FC = () => {
           <div className="liquid-glass-elevated p-6 sm:p-8 shadow-2xl relative">
             <div className="mb-6">
               <h2 className="text-xl font-bold text-[#F8FAFC]">
-                {isRegisterMode ? "Register Your Business" : "Shopkeeper Login"}
+                {inviteToken
+                  ? inviteExistingMode
+                    ? "Sign In to Accept Invitation"
+                    : "Accept Store Invitation"
+                  : isRegisterMode
+                  ? "Register Your Business"
+                  : "Shopkeeper Login"}
               </h2>
               <p className="text-xs text-[#A1AEBB] mt-1">
-                {isRegisterMode
+                {inviteToken
+                  ? invitePreview
+                    ? `Joining ${invitePreview.business_name} as ${invitePreview.role} (${invitePreview.masked_email})`
+                    : "Verify your store staff invitation below."
+                  : isRegisterMode
                   ? "Create your private shop workspace and start managing inventory."
                   : "Enter your registered credentials to access your private store dashboard."}
               </p>
             </div>
+
+            {inviteToken && invitePreview && (
+              <div className="mb-4 p-3 rounded-xl bg-[#6EE7B7]/10 border border-[#5EEAD4]/30 text-xs space-y-1">
+                <div className="font-semibold text-[#6EE7B7]">
+                  Store: {invitePreview.business_name} • Role: {invitePreview.role}
+                </div>
+                <div className="text-[11px] text-[#A1AEBB]">
+                  Status: {invitePreview.status} • Email: {invitePreview.masked_email}
+                </div>
+              </div>
+            )}
 
             {error && (
               <div className="mb-4 p-3 rounded-xl bg-[#FB7185]/15 border border-[#FB7185]/40 text-[#FB7185] text-xs">
@@ -170,7 +240,23 @@ export const LandingPage: React.FC = () => {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {isRegisterMode && (
+              {inviteToken && !inviteExistingMode && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#A1AEBB] mb-1">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Confirm your full name"
+                    className="w-full px-3 py-2 text-xs liquid-input text-[#F8FAFC]"
+                  />
+                </div>
+              )}
+
+              {!inviteToken && isRegisterMode && (
                 <>
                   <div>
                     <label className="block text-xs font-semibold text-[#A1AEBB] mb-1">
@@ -243,27 +329,30 @@ export const LandingPage: React.FC = () => {
                 </>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-[#A1AEBB] mb-1">
-                  Email Address *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="owner@yourstore.in"
-                  className="w-full px-3 py-2 text-xs liquid-input text-[#F8FAFC]"
-                />
-              </div>
+              {(!inviteToken || inviteExistingMode) && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#A1AEBB] mb-1">
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="owner@yourstore.in"
+                    className="w-full px-3 py-2 text-xs liquid-input text-[#F8FAFC]"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-[#A1AEBB] mb-1">
-                  Password *
+                  {inviteToken && !inviteExistingMode ? "Create Password (min 8 characters) *" : "Password *"}
                 </label>
                 <input
                   type="password"
                   required
+                  minLength={inviteToken && !inviteExistingMode ? 8 : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
@@ -276,23 +365,57 @@ export const LandingPage: React.FC = () => {
                 disabled={loading}
                 className="w-full py-2.5 px-4 rounded-xl liquid-btn-primary font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 mt-2 disabled:opacity-50 active:scale-[0.98]"
               >
-                <span>{loading ? "Verifying..." : isRegisterMode ? "Create Private Shop" : "Sign In to Shop"}</span>
+                <span>
+                  {loading
+                    ? "Verifying..."
+                    : inviteToken
+                    ? inviteExistingMode
+                      ? "Sign In & Review Invitation"
+                      : "Create Password & Join Store"
+                    : isRegisterMode
+                    ? "Create Private Shop"
+                    : "Sign In to Shop"}
+                </span>
                 <ArrowRight className="w-4 h-4 text-[#080B10]" />
               </button>
             </form>
 
-            <div className="mt-5 pt-5 border-t border-white/10 text-center">
-              <button
-                onClick={() => {
-                  setIsRegisterMode(!isRegisterMode);
-                  setError(null);
-                }}
-                className="text-xs text-[#6EE7B7] font-semibold hover:underline"
-              >
-                {isRegisterMode
-                  ? "Already have an account? Sign In"
-                  : "New retailer? Register your shop on SmartStock"}
-              </button>
+            <div className="mt-5 pt-5 border-t border-white/10 text-center space-y-2">
+              {inviteToken ? (
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteExistingMode(!inviteExistingMode);
+                      setError(null);
+                    }}
+                    className="text-xs text-[#6EE7B7] font-semibold hover:underline"
+                  >
+                    {inviteExistingMode
+                      ? "New to SmartStock? Create a staff password instead"
+                      : "Already have a SmartStock account? Sign In first"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearInviteQuery}
+                    className="text-[11px] text-[#A1AEBB] hover:text-[#F8FAFC]"
+                  >
+                    Back to standard login
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => {
+                    setIsRegisterMode(!isRegisterMode);
+                    setError(null);
+                  }}
+                  className="text-xs text-[#6EE7B7] font-semibold hover:underline"
+                >
+                  {isRegisterMode
+                    ? "Already have an account? Sign In"
+                    : "New retailer? Register your shop on SmartStock"}
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from datetime import datetime
 
@@ -83,7 +83,16 @@ def sync_offline_items(
                     status="SKIPPED",
                     message=f"Action type '{item.action_type}' not supported in sync"
                 ))
+        except HTTPException as exc:
+            db.rollback()
+            failed += 1
+            results.append(SyncItemResult(
+                client_uuid=item.client_uuid,
+                status="FAILED",
+                message=f"Synchronization rejected ({exc.status_code}): {exc.detail}"
+            ))
         except Exception as e:
+            db.rollback()
             failed += 1
             results.append(SyncItemResult(
                 client_uuid=item.client_uuid,

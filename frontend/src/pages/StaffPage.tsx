@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Role, StaffMember } from "../types";
+import { Role, StaffMember, StaffInvitation } from "../types";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
@@ -20,6 +20,7 @@ export const StaffPage: React.FC = () => {
   const isStoreOwner = currentBusiness?.role === "OWNER";
 
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [invitations, setInvitations] = useState<StaffInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -28,14 +29,18 @@ export const StaffPage: React.FC = () => {
   // Modals state
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [submittingInvite, setSubmittingInvite] = useState(false);
+  const [revokingId, setRevokingId] = useState<number | null>(null);
 
-  // Success Credential Share Modal
+  // Success Invitation / Credential Share Modal
   const [credentialCard, setCredentialCard] = useState<{
+    mode: "INVITE" | "RESET";
     full_name: string;
     email: string;
     phone?: string;
     role: Role;
     secret: string;
+    inviteUrl?: string;
+    expiresAt?: string;
   } | null>(null);
   const [copiedCredentials, setCopiedCredentials] = useState(false);
 
@@ -57,21 +62,24 @@ export const StaffPage: React.FC = () => {
   // Toggle Status Loading map
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
-  // Add Employee Form
+  // Add Employee Invitation Form
   const [inviteForm, setInviteForm] = useState({
     full_name: "",
     email: "",
     phone: "",
     role: "CASHIER" as Role,
-    temp_password: "",
   });
 
   const fetchStaff = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getStaff();
-      setStaff(data);
+      const [staffData, inviteData] = await Promise.all([
+        api.getStaff(),
+        api.getStaffInvitations().catch(() => [] as StaffInvitation[]),
+      ]);
+      setStaff(staffData);
+      setInvitations(inviteData);
     } catch (err: any) {
       setError(err.message || "Failed to load staff list");
     } finally {
@@ -114,53 +122,61 @@ export const StaffPage: React.FC = () => {
     });
   }, [staff, filterRole, searchTerm]);
 
-  // Generate a random 4-digit PIN for counter quick logins
-  const generateRandomPin = () => {
-    const pin = Math.floor(1000 + Math.random() * 9000).toString();
-    return pin;
-  };
-
-  // Handle Invite
+  // Handle Invite (Consent-Based Invitation Link)
   const handleInviteStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteForm.email.trim() || !inviteForm.full_name.trim()) return;
     setSubmittingInvite(true);
     try {
-      const passwordToUse = inviteForm.temp_password.trim() || generateRandomPin();
       const payload = {
         full_name: inviteForm.full_name.trim(),
         email: inviteForm.email.trim().toLowerCase(),
         phone: inviteForm.phone.trim() || undefined,
         role: inviteForm.role,
-        temp_password: passwordToUse,
       };
 
-      await api.inviteStaff(payload);
+      const createdInvite = await api.inviteStaff(payload);
       setShowInviteModal(false);
 
-      // Open credentials sharing popup
+      const inviteUrl = createdInvite.invite_url
+        ? `${window.location.origin}${createdInvite.invite_url}`
+        : `${window.location.origin}/?invite=${createdInvite.invite_token || ""}`;
+
       setCredentialCard({
-        full_name: payload.full_name,
-        email: payload.email,
-        phone: payload.phone,
-        role: payload.role,
-        secret: passwordToUse,
+        mode: "INVITE",
+        full_name: createdInvite.full_name,
+        email: createdInvite.email,
+        phone: createdInvite.phone || undefined,
+        role: createdInvite.role,
+        secret: createdInvite.invite_token || "",
+        inviteUrl,
+        expiresAt: createdInvite.expires_at,
       });
 
-      // Reset form
       setInviteForm({
         full_name: "",
         email: "",
         phone: "",
         role: "CASHIER",
-        temp_password: "",
       });
 
       await fetchStaff();
     } catch (err: any) {
-      alert(err.message || "Failed to add employee");
+      alert(err.message || "Failed to send staff invitation");
     } finally {
       setSubmittingInvite(false);
+    }
+  };
+
+  const handleRevokeInvitation = async (invitationId: number) => {
+    setRevokingId(invitationId);
+    try {
+      await api.revokeStaffInvitation(invitationId);
+      await fetchStaff();
+    } catch (err: any) {
+      alert(err.message || "Failed to revoke invitation");
+    } finally {
+      setRevokingId(null);
     }
   };
 
@@ -200,16 +216,19 @@ export const StaffPage: React.FC = () => {
     }
   };
 
-  // Handle Password/PIN Reset
+  // Handle Password Reset (Restricted to store-originated single-tenant staff)
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resettingStaff || !newPassword.trim()) return;
+    if (!resettingStaff || newPassword.trim().length < 8) {
+      alert("Password must be at least 8 characters.");
+      return;
+    }
     setResettingPassword(true);
     try {
       const res = await api.resetStaffPassword(resettingStaff.id, newPassword.trim());
       setResetSuccessMessage(res.message);
-      // Give the owner the share card
       setCredentialCard({
+        mode: "RESET",
         full_name: resettingStaff.full_name,
         email: resettingStaff.email,
         phone: resettingStaff.phone || undefined,
@@ -240,21 +259,39 @@ export const StaffPage: React.FC = () => {
     }
   };
 
-  // Generate formatted WhatsApp / Clipboard text for credentials
-  const getCredentialShareText = (card: { full_name: string; email: string; role: Role; secret: string }) => {
+  // Generate formatted WhatsApp / Clipboard text for invitation link or reset credential
+  const getCredentialShareText = (card: {
+    mode: "INVITE" | "RESET";
+    full_name: string;
+    email: string;
+    role: Role;
+    secret: string;
+    inviteUrl?: string;
+  }) => {
     const shopName = currentBusiness?.name || "SmartStock Store";
     const roleLabel = card.role === "CASHIER" ? "Counter Cashier (ಕ್ಯಾಷಿಯರ್)" : card.role === "MANAGER" ? "Store Manager (ಮ್ಯಾನೇಜರ್)" : "Store Owner";
     const appUrl = window.location.origin;
 
-    return `🏪 *${shopName}* - Employee Login Details\n` +
+    if (card.mode === "INVITE") {
+      return `🏪 *${shopName}* - Staff Workspace Invitation\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `👤 *Invited Staff:* ${card.full_name}\n` +
+        `🛡️ *Role:* ${roleLabel}\n` +
+        `📧 *Email:* ${card.email}\n` +
+        `🔗 *Accept Invitation:* ${card.inviteUrl || appUrl}\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `Open the link to set your own password or sign in with your SmartStock account. Expires in 72 hours.`;
+    }
+
+    return `🏪 *${shopName}* - Updated Staff Login Password\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `👤 *Staff Name:* ${card.full_name}\n` +
       `🛡️ *Role:* ${roleLabel}\n` +
       `📧 *Login Email:* ${card.email}\n` +
-      `🔑 *PIN / Password:* ${card.secret}\n` +
+      `🔑 *New Password:* ${card.secret}\n` +
       `🌐 *Store Portal:* ${appUrl}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `⚠️ Note: Please keep this login credential safe and do not share outside the store.`;
+      `⚠️ Note: Previous sessions were logged out. Keep this password confidential.`;
   };
 
   const copyToClipboard = (text: string) => {
@@ -305,14 +342,13 @@ export const StaffPage: React.FC = () => {
                   email: "",
                   phone: "",
                   role: "CASHIER",
-                  temp_password: generateRandomPin(),
                 });
                 setShowInviteModal(true);
               }}
               className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-sm font-semibold transition-all shadow-sm hover:shadow active:scale-95"
             >
               <Plus className="w-4 h-4" />
-              Add Employee
+              Invite Employee
             </button>
           )}
         </div>
@@ -562,13 +598,13 @@ export const StaffPage: React.FC = () => {
                         <button
                           onClick={() => {
                             setResettingStaff(member);
-                            setNewPassword(generateRandomPin());
+                            setNewPassword("");
                             setResetSuccessMessage(null);
                           }}
                           className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800"
                         >
                           <Key className="w-3.5 h-3.5" />
-                          <span>Reset PIN</span>
+                          <span>Reset Password</span>
                         </button>
 
                         {(!isCurrentLoggedUser || member.role !== "OWNER") && (
@@ -696,6 +732,7 @@ export const StaffPage: React.FC = () => {
                               <button
                                 onClick={() => {
                                   const text = getCredentialShareText({
+                                    mode: "RESET",
                                     full_name: member.full_name,
                                     email: member.email,
                                     role: member.role,
@@ -765,18 +802,20 @@ export const StaffPage: React.FC = () => {
                       {isStoreOwner && (
                         <td className="px-5 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {/* Reset PIN / Password */}
-                            <button
-                              onClick={() => {
-                                setResettingStaff(member);
-                                setNewPassword(generateRandomPin());
-                                setResetSuccessMessage(null);
-                              }}
-                              className="p-1.5 text-slate-600 hover:text-amber-600 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-amber-950/40 rounded-lg transition-colors"
-                              title="Reset Counter PIN / Password"
-                            >
-                              <Key className="w-4 h-4" />
-                            </button>
+                            {/* Reset Password */}
+                            {member.role !== "OWNER" && !isCurrentLoggedUser && (
+                              <button
+                                onClick={() => {
+                                  setResettingStaff(member);
+                                  setNewPassword("");
+                                  setResetSuccessMessage(null);
+                                }}
+                                className="p-1.5 text-slate-600 hover:text-amber-600 hover:bg-amber-50 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-amber-950/40 rounded-lg transition-colors"
+                                title="Reset Staff Password"
+                              >
+                                <Key className="w-4 h-4" />
+                              </button>
+                            )}
 
                             {/* Change Role (Not allowed for self if sole owner) */}
                             {(!isCurrentLoggedUser || member.role !== "OWNER") && (
@@ -834,6 +873,61 @@ export const StaffPage: React.FC = () => {
         </>
       )}
       </div>
+
+      {/* Pending & Recent Staff Invitations */}
+      {invitations.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                Pending & Recent Staff Invitations
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Staff join only after accepting their unique invitation link.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+              {invitations.filter((i) => i.status === "PENDING").length} Pending
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {invitations.map((inv) => (
+              <div key={inv.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    {inv.full_name} <span className="font-mono text-slate-500">({inv.email})</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Role: {inv.role} • Expires: {formatDateLocalized(inv.expires_at)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                      inv.status === "PENDING"
+                        ? "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                        : inv.status === "ACCEPTED"
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                        : "bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700"
+                    }`}
+                  >
+                    {inv.status}
+                  </span>
+                  {isStoreOwner && inv.status === "PENDING" && (
+                    <button
+                      disabled={revokingId === inv.id}
+                      onClick={() => handleRevokeInvitation(inv.id)}
+                      className="px-2.5 py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-semibold disabled:opacity-50"
+                    >
+                      {revokingId === inv.id ? "Revoking..." : "Revoke"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Role Permissions Separation Matrix (Kirana Retail Oriented) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
@@ -1114,34 +1208,8 @@ export const StaffPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Password / Counter PIN */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Counter PIN / Password *
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setInviteForm({ ...inviteForm, temp_password: generateRandomPin() })}
-                    className="text-[11px] font-semibold text-brand-600 hover:text-brand-700 flex items-center gap-1"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    Generate 4-Digit PIN
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. 5821 or secure password"
-                    value={inviteForm.temp_password}
-                    onChange={(e) => setInviteForm({ ...inviteForm, temp_password: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  A simple 4-digit PIN is easiest for cashiers at the checkout counter.
-                </p>
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+                The invited employee receives a single-use link to set their own secure password (or sign in with their existing SmartStock account) before gaining access.
               </div>
 
               {/* Action Buttons */}
@@ -1161,12 +1229,12 @@ export const StaffPage: React.FC = () => {
                   {submittingInvite ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Adding Employee...
+                      Creating Invite...
                     </>
                   ) : (
                     <>
                       <Plus className="w-4 h-4" />
-                      Create Employee
+                      Send Invitation Link
                     </>
                   )}
                 </button>
@@ -1193,14 +1261,16 @@ export const StaffPage: React.FC = () => {
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <h3 className="font-bold text-lg text-slate-900 dark:text-white">
-                Credentials Generated!
+                {credentialCard.mode === "INVITE" ? "Invitation Link Ready!" : "Password Reset Complete"}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Share login details directly with the employee via WhatsApp or clipboard.
+                {credentialCard.mode === "INVITE"
+                  ? "Share this single-use acceptance link directly with the staff member."
+                  : "Share the updated password securely with the staff member. Old sessions are logged out."}
               </p>
             </div>
 
-            {/* Credential Slip */}
+            {/* Credential / Invite Slip */}
             <div className="bg-slate-50 dark:bg-slate-800/70 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-4 space-y-2.5 font-mono text-xs text-slate-800 dark:text-slate-200">
               <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-2">
                 <span className="text-slate-400 uppercase text-[10px]">Shop Name:</span>
@@ -1215,17 +1285,28 @@ export const StaffPage: React.FC = () => {
                 <span className="font-bold text-brand-600 dark:text-brand-400">{credentialCard.role}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-slate-400">Login Email:</span>
+                <span className="text-slate-400">Email:</span>
                 <span className="font-bold">{credentialCard.email}</span>
               </div>
-              <div className="flex justify-between items-center bg-amber-50 dark:bg-amber-950/40 p-2 rounded border border-amber-200 dark:border-amber-900/60">
-                <span className="text-amber-800 dark:text-amber-300 font-semibold">Counter PIN / Password:</span>
-                <span className="font-extrabold text-base text-amber-900 dark:text-amber-200 tracking-wider">
-                  {credentialCard.secret}
-                </span>
-              </div>
+              {credentialCard.mode === "INVITE" ? (
+                <div className="bg-emerald-50 dark:bg-emerald-950/40 p-2.5 rounded border border-emerald-200 dark:border-emerald-900/60 space-y-1">
+                  <div className="text-emerald-800 dark:text-emerald-300 font-semibold text-[11px]">
+                    Invitation Link (Expires in 72h):
+                  </div>
+                  <div className="text-[11px] break-all text-emerald-950 dark:text-emerald-100 select-all">
+                    {credentialCard.inviteUrl}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex justify-between items-center bg-amber-50 dark:bg-amber-950/40 p-2 rounded border border-amber-200 dark:border-amber-900/60">
+                  <span className="text-amber-800 dark:text-amber-300 font-semibold">New Password:</span>
+                  <span className="font-extrabold text-base text-amber-900 dark:text-amber-200 tracking-wider">
+                    {credentialCard.secret}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between items-center text-[10px] text-slate-400 pt-1">
-                <span>Login URL:</span>
+                <span>Portal URL:</span>
                 <span>{window.location.origin}</span>
               </div>
             </div>
@@ -1380,27 +1461,20 @@ export const StaffPage: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    New Counter PIN / Password *
+                    New Password (min 8 characters) *
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setNewPassword(generateRandomPin())}
-                    className="text-[11px] font-semibold text-brand-600 hover:text-brand-700 flex items-center gap-1"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    Generate 4-Digit PIN
-                  </button>
                 </div>
                 <input
-                  type="text"
+                  type="password"
                   required
-                  placeholder="e.g. 4829 or custom password"
+                  minLength={8}
+                  placeholder="Minimum 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Once reset, you will get a 1-click button to send the new PIN over WhatsApp.
+                  Allowed only for single-store staff created via this store&apos;s invitation. Immediately revokes active sessions.
                 </p>
               </div>
 

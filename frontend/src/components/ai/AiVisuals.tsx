@@ -642,12 +642,16 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isPending = approval.status === "PENDING";
+  const isExecuting = approval.status === "EXECUTING";
   const isExecuted = approval.status === "EXECUTED";
+  const isFailed = approval.status === "FAILED";
   const isRejected = approval.status === "REJECTED";
+  const canAct = isPending || isFailed;
   const canDecide = userRole === "OWNER" || userRole === "MANAGER";
   const preview = approval.preview || {};
 
   const handleAction = async (kind: "approve" | "reject") => {
+    if (busy !== null) return;
     setBusy(kind);
     setErrorMsg(null);
     try {
@@ -668,7 +672,9 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
       className={`rounded-xl border p-3.5 space-y-3 transition-all ${
         isExecuted
           ? "bg-[#6EE7B7]/[0.06] border-[#6EE7B7]/35"
-          : isRejected
+          : isExecuting
+          ? "bg-[#7DD3FC]/[0.06] border-[#7DD3FC]/35"
+          : isRejected || isFailed
           ? "bg-[#FB7185]/[0.06] border-[#FB7185]/35"
           : "bg-[#FBBF24]/[0.05] border-[#FBBF24]/35"
       }`}
@@ -680,13 +686,19 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
             className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
               isExecuted
                 ? "bg-[#6EE7B7]/15 border-[#6EE7B7]/40 text-[#6EE7B7]"
-                : isRejected
+                : isExecuting
+                ? "bg-[#7DD3FC]/15 border-[#7DD3FC]/40 text-[#7DD3FC]"
+                : isRejected || isFailed
                 ? "bg-[#FB7185]/15 border-[#FB7185]/40 text-[#FB7185]"
                 : "bg-[#FBBF24]/15 border-[#FBBF24]/40 text-[#FBBF24]"
             }`}
           >
             {isExecuted ? (
               <CheckCircle2 className="w-4 h-4" />
+            ) : isExecuting ? (
+              <Clock className="w-4 h-4 animate-spin" />
+            ) : isFailed ? (
+              <AlertTriangle className="w-4 h-4" />
             ) : isRejected ? (
               <XCircle className="w-4 h-4" />
             ) : (
@@ -699,8 +711,12 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
               <span className="text-[10px] text-[#A1AEBB]">
                 {isPending
                   ? _aiL(language, "· Needs approval", "· ಅನುಮೋದನೆ ಬೇಕಿದೆ", "· मंज़ूरी आवश्यक")
+                  : isExecuting
+                  ? _aiL(language, "· Executing safely", "· ಕಾರ್ಯಗತಗೊಳಿಸಲಾಗುತ್ತಿದೆ", "· निष्पादन जारी")
                   : isExecuted
                   ? _aiL(language, "· Approved", "· ಅನುಮೋದಿಸಲಾಗಿದೆ", "· स्वीकृत")
+                  : isFailed
+                  ? _aiL(language, "· Failed (retry available)", "· ವಿಫಲವಾಗಿದೆ (ಮರುಪ್ರಯತ್ನಿಸಬಹುದು)", "· विफल (पुनः प्रयास करें)")
                   : _aiL(language, "· Cancelled", "· ರದ್ದಾಗಿದೆ", "· अस्वीकृत")}
               </span>
             </div>
@@ -714,7 +730,9 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
           className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase border shrink-0 ${
             isExecuted
               ? "bg-[#6EE7B7]/15 border-[#6EE7B7]/40 text-[#6EE7B7]"
-              : isRejected
+              : isExecuting
+              ? "bg-[#7DD3FC]/15 border-[#7DD3FC]/40 text-[#7DD3FC]"
+              : isRejected || isFailed
               ? "bg-[#FB7185]/15 border-[#FB7185]/40 text-[#FB7185]"
               : "bg-[#FBBF24]/15 border-[#FBBF24]/40 text-[#FBBF24]"
           }`}
@@ -808,6 +826,31 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
         </div>
       )}
 
+      {isExecuting && (
+        <div className="px-3 py-2 rounded-lg bg-[#7DD3FC]/10 border border-[#7DD3FC]/35 text-[11px] text-[#7DD3FC] flex items-center gap-2">
+          <Clock className="w-3.5 h-3.5 animate-spin shrink-0" />
+          <span>
+            {_aiL(
+              language,
+              "Atomic execution in progress. Duplicate clicks are safely prevented.",
+              "ಕಾರ್ಯಗತಗೊಳಿಸುವಿಕೆ ಪ್ರಗತಿಯಲ್ಲಿದೆ. ದ್ವಿಗುಣ ಕ್ರಿಯೆಗಳನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ತಡೆಯಲಾಗಿದೆ.",
+              "निष्पादन जारी है। दोहरी कार्रवाई सुरक्षित रूप से रोकी गई है।"
+            )}
+          </span>
+        </div>
+      )}
+
+      {isFailed && (
+        <div className="px-3 py-2 rounded-lg bg-[#FB7185]/12 border border-[#FB7185]/35 text-[11px] text-[#FB7185]">
+          {_aiL(
+            language,
+            `Execution rolled back safely without partial changes${approval.decision_note ? ` (${approval.decision_note})` : ""}. You can retry safely.`,
+            `ಅಪೂರ್ಣ ಬದಲಾವಣೆಗಳಿಲ್ಲದೆ ಸುರಕ್ಷಿತವಾಗಿ ಹಿಂಪಡೆಯಲಾಗಿದೆ${approval.decision_note ? ` (${approval.decision_note})` : ""}. ನೀವು ಸುರಕ್ಷಿತವಾಗಿ ಮರುಪ್ರಯತ್ನಿಸಬಹುದು.`,
+            `बिना आंशिक बदलाव के सुरक्षित रोलबैक हुआ${approval.decision_note ? ` (${approval.decision_note})` : ""}। आप सुरक्षित रूप से पुनः प्रयास कर सकते हैं।`
+          )}
+        </div>
+      )}
+
       {isRejected && (
         <div className="px-3 py-1.5 rounded-lg bg-[#FB7185]/10 border border-[#FB7185]/30 text-[11px] text-[#FB7185]">
           Rejected{approval.decision_note ? `: ${approval.decision_note}` : " by reviewer."} No
@@ -816,7 +859,7 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
       )}
 
       {/* Decision Controls */}
-      {isPending && (
+      {canAct && (
         <div className="space-y-2 pt-0.5">
           {!canDecide ? (
             <div className="flex items-center gap-2 text-[11px] text-[#FBBF24] bg-[#FBBF24]/10 border border-[#FBBF24]/30 rounded-lg px-2.5 py-1.5">
@@ -851,6 +894,8 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
                   <span>
                     {busy === "approve"
                       ? _aiL(language, "Executing...", "ಕಾರ್ಯಗತವಾಗುತ್ತಿದೆ...", "लागू हो रहा है...")
+                      : isFailed
+                      ? _aiL(language, "Retry Execution", "ಮರುಪ್ರಯತ್ನಿಸಿ", "पुनः प्रयास करें")
                       : _aiL(language, "Approve & Execute", "ಅನುಮೋದಿಸಿ ಮತ್ತು ಕಾರ್ಯಗತಗೊಳಿಸಿ", "मंज़ूर करें")}
                   </span>
                 </button>

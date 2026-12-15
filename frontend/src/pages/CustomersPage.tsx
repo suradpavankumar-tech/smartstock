@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Business, Customer } from "../types";
+import { Business, Customer, Invoice } from "../types";
 import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { KannadaText } from "../components/common/KannadaText";
 import {
@@ -37,6 +38,7 @@ const DEBTOR_DOT_CLASSES = [
 ];
 
 export const CustomersPage: React.FC = () => {
+  const { currentBusiness } = useAuth();
   const { t, language, formatMoney } = useLanguage();
   const isKn = language === "kn";
 
@@ -67,6 +69,10 @@ export const CustomersPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState("CASH");
   const [paymentNote, setPaymentNote] = useState("");
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState<string>("");
+  const [customerOpenInvoices, setCustomerOpenInvoices] = useState<Invoice[]>([]);
+  const [loadingOpenInvoices, setLoadingOpenInvoices] = useState(false);
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | "FIFO">("FIFO");
 
   const [statementCustomer, setStatementCustomer] = useState<Customer | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
@@ -78,14 +84,16 @@ export const CustomersPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const fetchCustomers = async () => {
+  const fetchCustomers = async (): Promise<Customer[]> => {
     setLoading(true);
     setError(null);
     try {
       const data = await api.getCustomers(debouncedSearch || undefined);
       setCustomers(data);
+      return data;
     } catch (err: any) {
       setError(err.message || "Failed to load customers");
+      return [];
     } finally {
       setLoading(false);
     }
@@ -154,13 +162,117 @@ export const CustomersPage: React.FC = () => {
     }
   };
 
+  const getInvoiceOpenDue = (inv: Invoice): number => {
+    if (inv.status !== "COMPLETED") return 0;
+    const explicitCredit = Number(inv.credit_amount || 0);
+    if (explicitCredit > 0.005) return Math.round(explicitCredit * 100) / 100;
+    if (
+      inv.payment_method === "CREDIT" &&
+      (inv.payment_status === "DUE" || inv.payment_status === "PARTIAL")
+    ) {
+      return Math.max(
+        0,
+        Math.round(((inv.total_amount || 0) - (inv.paid_amount || 0)) * 100) / 100
+      );
+    }
+    return 0;
+  };
+
+  const generatePaymentKey = (customerId: number) => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return `khata_${customerId}_${crypto.randomUUID()}`;
+    }
+    return `khata_${customerId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  };
+
   const openPaymentModal = (cust: Customer) => {
     setPaymentCustomer(cust);
     setPaymentAmount(cust.outstanding_balance.toFixed(2));
     setPaymentMethod("CASH");
     setPaymentNote("");
     setPaymentError(null);
+    setSelectedInvoiceId("FIFO");
+    setPaymentIdempotencyKey(generatePaymentKey(cust.id));
+    setCustomerOpenInvoices([]);
+    setLoadingOpenInvoices(true);
+    api
+      .getCustomerInvoices(cust.id)
+      .then((invs) => {
+        const openInvs = invs
+          .filter((inv) => getInvoiceOpenDue(inv) > 0.005)
+          .sort(
+            (a, b) =>
+              new Date(a.created_at).getTime() - new Date(b.created_at).getTime() ||
+              a.id - b.id
+          );
+        setCustomerOpenInvoices(openInvs);
+      })
+      .catch(() => {
+        setCustomerOpenInvoices([]);
+      })
+      .finally(() => {
+        setLoadingOpenInvoices(false);
+      });
   };
+
+  const selectedInvoice = useMemo(() => {
+    if (selectedInvoiceId === "FIFO") return null;
+    return customerOpenInvoices.find((inv) => inv.id === selectedInvoiceId) || null;
+  }, [customerOpenInvoices, selectedInvoiceId]);
+
+  const paymentTargetMax = useMemo(() => {
+    if (!paymentCustomer) return 0;
+    if (selectedInvoice) {
+      return Math.min(getInvoiceOpenDue(selectedInvoice), paymentCustomer.outstanding_balance);
+    }
+    return paymentCustomer.outstanding_balance;
+  }, [paymentCustomer, selectedInvoice]);
+
+  const allocationPreview = useMemo(() => {
+    if (!paymentCustomer) return { lines: [] as Array<{ label: string; amount: number; resultingStatus: string }>, legacyAmount: 0 };
+    const amt = parseFloat(paymentAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return { lines: [], legacyAmount: 0 };
+    }
+    let remainingPaise = Math.round(amt * 100);
+    const lines: Array<{ label: string; amount: number; resultingStatus: string }> = [];
+
+    if (selectedInvoice) {
+      const duePaise = Math.round(getInvoiceOpenDue(selectedInvoice) * 100);
+      const allocPaise = Math.min(remainingPaise, duePaise);
+      if (allocPaise > 0) {
+        lines.push({
+          label: selectedInvoice.invoice_number,
+          amount: allocPaise / 100,
+          resultingStatus: duePaise - allocPaise === 0 ? "PAID" : "PARTIAL",
+        });
+        remainingPaise -= allocPaise;
+      }
+      return { lines, legacyAmount: 0 };
+    }
+
+    for (const inv of customerOpenInvoices) {
+      if (remainingPaise <= 0) break;
+      const duePaise = Math.round(getInvoiceOpenDue(inv) * 100);
+      if (duePaise <= 0) continue;
+      const allocPaise = Math.min(remainingPaise, duePaise);
+      lines.push({
+        label: inv.invoice_number,
+        amount: allocPaise / 100,
+        resultingStatus: duePaise - allocPaise === 0 ? "PAID" : "PARTIAL",
+      });
+      remainingPaise -= allocPaise;
+    }
+
+    const totalOpenInvoicesPaise = customerOpenInvoices.reduce(
+      (sum, inv) => sum + Math.round(getInvoiceOpenDue(inv) * 100),
+      0
+    );
+    const customerTotalPaise = Math.round(paymentCustomer.outstanding_balance * 100);
+    const legacyDuePaise = Math.max(0, customerTotalPaise - totalOpenInvoicesPaise);
+    const legacyAmount = Math.min(remainingPaise, legacyDuePaise) / 100;
+    return { lines, legacyAmount };
+  }, [paymentCustomer, paymentAmount, selectedInvoice, customerOpenInvoices]);
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,11 +282,13 @@ export const CustomersPage: React.FC = () => {
       setPaymentError("Please enter a valid payment amount greater than ₹0.");
       return;
     }
-    if (amt > paymentCustomer.outstanding_balance + 0.01) {
+    if (amt > paymentTargetMax + 0.001) {
       setPaymentError(
-        `Payment cannot exceed pending Khata balance (${formatMoney(
-          paymentCustomer.outstanding_balance
-        )}).`
+        selectedInvoice
+          ? `Payment cannot exceed ${selectedInvoice.invoice_number} due (${formatMoney(paymentTargetMax)}).`
+          : `Payment cannot exceed pending Khata balance (${formatMoney(
+              paymentCustomer.outstanding_balance
+            )}).`
       );
       return;
     }
@@ -185,6 +299,8 @@ export const CustomersPage: React.FC = () => {
         amount: amt,
         payment_method: paymentMethod,
         note: paymentNote.trim() || undefined,
+        invoice_id: selectedInvoice ? selectedInvoice.id : undefined,
+        idempotency_key: paymentIdempotencyKey || undefined,
       });
       setPaymentCustomer(null);
       await fetchCustomers();
@@ -1083,6 +1199,42 @@ export const CustomersPage: React.FC = () => {
 
               <form onSubmit={handleRecordPayment} className="space-y-3.5 text-xs">
                 <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
+                    Allocation Target
+                  </label>
+                  <select
+                    value={selectedInvoiceId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "FIFO") {
+                        setSelectedInvoiceId("FIFO");
+                        setPaymentAmount(paymentCustomer.outstanding_balance.toFixed(2));
+                      } else {
+                        const invId = Number(val);
+                        setSelectedInvoiceId(invId);
+                        const inv = customerOpenInvoices.find((i) => i.id === invId);
+                        if (inv) {
+                          setPaymentAmount(
+                            Math.min(getInvoiceOpenDue(inv), paymentCustomer.outstanding_balance).toFixed(2)
+                          );
+                        }
+                      }
+                    }}
+                    disabled={loadingOpenInvoices}
+                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
+                  >
+                    <option value="FIFO">
+                      Oldest Invoices First (FIFO Auto-Allocation)
+                    </option>
+                    {customerOpenInvoices.map((inv) => (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.invoice_number} — Due ₹{getInvoiceOpenDue(inv).toFixed(2)} ({inv.payment_status})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
                       Amount Received (₹) *
@@ -1091,7 +1243,7 @@ export const CustomersPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          setPaymentAmount((paymentCustomer.outstanding_balance * 0.5).toFixed(2))
+                          setPaymentAmount((paymentTargetMax * 0.5).toFixed(2))
                         }
                         className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[10px] text-[#A1AEBB] hover:text-[#F8FAFC]"
                       >
@@ -1100,7 +1252,7 @@ export const CustomersPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          setPaymentAmount(paymentCustomer.outstanding_balance.toFixed(2))
+                          setPaymentAmount(paymentTargetMax.toFixed(2))
                         }
                         className="px-2 py-0.5 rounded-md bg-[#6EE7B7]/12 border border-[#6EE7B7]/35 text-[10px] font-semibold text-[#6EE7B7]"
                       >
@@ -1116,7 +1268,7 @@ export const CustomersPage: React.FC = () => {
                       type="number"
                       step="0.01"
                       min="0.01"
-                      max={paymentCustomer.outstanding_balance}
+                      max={paymentTargetMax}
                       required
                       value={paymentAmount}
                       onChange={(e) => setPaymentAmount(e.target.value)}
@@ -1124,6 +1276,33 @@ export const CustomersPage: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                {(allocationPreview.lines.length > 0 || allocationPreview.legacyAmount > 0) && (
+                  <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-1">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[#A1AEBB]">
+                      Allocation Preview
+                    </div>
+                    {allocationPreview.lines.map((line) => (
+                      <div key={line.label} className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#F8FAFC] font-medium">
+                          {line.label}{" "}
+                          <span className="text-[9px] text-[#5EEAD4]">({line.resultingStatus})</span>
+                        </span>
+                        <span className="font-mono text-[#6EE7B7]">
+                          ₹{line.amount.toFixed(2)}
+                        </span>
+                      </div>
+                    ))}
+                    {allocationPreview.legacyAmount > 0 && (
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#A1AEBB]">Legacy Uninvoiced Balance</span>
+                        <span className="font-mono text-[#6EE7B7]">
+                          ₹{allocationPreview.legacyAmount.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
@@ -1188,6 +1367,13 @@ export const CustomersPage: React.FC = () => {
         <KhataStatementModal
           customer={statementCustomer}
           business={business}
+          userRole={currentBusiness?.role}
+          onUpdated={async () => {
+            const updated = await fetchCustomers();
+            setStatementCustomer((prev) =>
+              prev ? updated.find((c) => c.id === prev.id) ?? prev : null
+            );
+          }}
           onClose={() => setStatementCustomer(null)}
         />
       )}

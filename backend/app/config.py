@@ -1,5 +1,40 @@
+import json
 import os
 from typing import List
+
+
+_DEV_FALLBACK_SECRET = "smartstock-in-haveri-karnataka-secure-jwt-secret-key-2026"
+_DISALLOWED_PRODUCTION_SECRETS = frozenset(
+    {
+        "",
+        _DEV_FALLBACK_SECRET.lower(),
+        "smartstock-production-jwt-secret-key-change-in-prod-2026",
+        "replace-with-a-secure-random-secret-key-in-production",
+        "change-me-in-production",
+        "changeme",
+        "secret",
+        "default",
+    }
+)
+_ALLOWED_JWT_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
+_MIN_PRODUCTION_SECRET_LENGTH = 32
+_LOCAL_DEV_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+)
+
+
+def normalize_database_url(raw: str) -> str:
+    cleaned = (raw or "sqlite:///./smartstock.db").strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg://" + cleaned[len("postgres://"):]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://"):]
+    return cleaned
 
 
 def _resolve_database_url() -> str:
@@ -7,28 +42,91 @@ def _resolve_database_url() -> str:
         os.getenv("DATABASE_URL")
         or os.getenv("POSTGRES_URL")
         or "sqlite:///./smartstock.db"
-    ).strip()
-    if raw.startswith("postgres://"):
-        return "postgresql+psycopg://" + raw[len("postgres://"):]
-    if raw.startswith("postgresql://"):
-        return "postgresql+psycopg://" + raw[len("postgresql://"):]
-    return raw
+    )
+    return normalize_database_url(raw)
 
 
-def _build_cors_origins() -> List[str]:
-    origins = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ]
-    extra = os.getenv("CORS_ORIGINS", "")
-    for item in extra.split(","):
+def resolve_migration_database_url() -> str:
+    raw = (
+        os.getenv("ALEMBIC_DATABASE_URL")
+        or os.getenv("DATABASE_URL_UNPOOLED")
+        or os.getenv("POSTGRES_URL_NON_POOLING")
+        or os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or "sqlite:///./smartstock.db"
+    )
+    return normalize_database_url(raw)
+
+
+def resolve_environment() -> str:
+    explicit = os.getenv("ENVIRONMENT")
+    if explicit and explicit.strip():
+        return explicit.strip().lower()
+    vercel_env = (os.getenv("VERCEL_ENV") or "").strip().lower()
+    if vercel_env == "production":
+        return "production"
+    if vercel_env == "preview":
+        return "staging"
+    return "development"
+
+
+def resolve_secret_key(env_name: str | None = None) -> str:
+    active_env = env_name or resolve_environment()
+    raw = (os.getenv("SECRET_KEY") or "").strip()
+    if active_env in ("production", "staging"):
+        return raw
+    return raw or _DEV_FALLBACK_SECRET
+
+
+def resolve_jwt_algorithm() -> str:
+    return (os.getenv("ALGORITHM") or "HS256").strip()
+
+
+def resolve_access_token_expire_minutes() -> int:
+    raw = (os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or "1440").strip()
+    try:
+        minutes = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("Invalid ACCESS_TOKEN_EXPIRE_MINUTES: must be a positive integer.") from exc
+    if minutes <= 0 or minutes > 10080:
+        raise RuntimeError("Invalid ACCESS_TOKEN_EXPIRE_MINUTES: must be between 1 and 10080 minutes.")
+    return minutes
+
+
+def _parse_cors_origins(raw: str) -> List[str]:
+    text = (raw or "").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Invalid CORS_ORIGINS JSON array syntax.") from exc
+        if not isinstance(parsed, list) or not all(isinstance(item, str) for item in parsed):
+            raise RuntimeError("Invalid CORS_ORIGINS: JSON value must be an array of origin strings.")
+        candidates = parsed
+    else:
+        candidates = text.split(",")
+
+    cleaned_list: List[str] = []
+    for item in candidates:
         cleaned = item.strip().rstrip("/")
-        if cleaned and cleaned not in origins:
+        if cleaned and cleaned not in cleaned_list:
+            cleaned_list.append(cleaned)
+    return cleaned_list
+
+
+def _build_cors_origins(env_name: str | None = None) -> List[str]:
+    active_env = env_name or resolve_environment()
+    origins: List[str] = []
+    if active_env not in ("production", "staging"):
+        origins.extend(_LOCAL_DEV_CORS_ORIGINS)
+
+    extra_raw = os.getenv("CORS_ORIGINS", "")
+    for cleaned in _parse_cors_origins(extra_raw):
+        if cleaned not in origins:
             origins.append(cleaned)
+
     for host_var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
         host = os.getenv(host_var, "").strip()
         if host:
@@ -39,20 +137,61 @@ def _build_cors_origins() -> List[str]:
     return origins
 
 
+def validate_runtime_security(check_cors: bool = True) -> None:
+    """Fail-closed validation for JWT secrets, algorithm, and production CORS settings.
+
+    Error messages intentionally name only configuration keys—never secret values or URLs.
+    """
+    active_env = resolve_environment()
+    secret = resolve_secret_key(active_env)
+    algorithm = resolve_jwt_algorithm()
+    _ = resolve_access_token_expire_minutes()
+
+    if algorithm not in _ALLOWED_JWT_ALGORITHMS:
+        raise RuntimeError("Invalid ALGORITHM configuration: unsupported JWT signing algorithm.")
+
+    if active_env in ("production", "staging"):
+        if not secret:
+            raise RuntimeError(
+                f"Missing required SECRET_KEY configuration for '{active_env}' environment."
+            )
+        lowered = secret.lower()
+        if (
+            lowered in _DISALLOWED_PRODUCTION_SECRETS
+            or "replace-with-a-secure-random-secret-key" in lowered
+            or "change-in-prod" in lowered
+        ):
+            raise RuntimeError(
+                f"Insecure or default SECRET_KEY rejected for '{active_env}' environment."
+            )
+        if len(secret) < _MIN_PRODUCTION_SECRET_LENGTH:
+            raise RuntimeError(
+                f"Weak SECRET_KEY rejected for '{active_env}' environment: minimum 32 characters required."
+            )
+
+    if check_cors:
+        cors_origins = _build_cors_origins(active_env)
+        if active_env in ("production", "staging") and "*" in cors_origins:
+            raise RuntimeError(
+                f"Wildcard '*' in CORS_ORIGINS is prohibited with credentials in '{active_env}' environment."
+            )
+
+
 class Settings:
     PROJECT_NAME: str = "SmartStock Retail Platform"
     VERSION: str = "1.0.0"
+    ENVIRONMENT: str = resolve_environment()
     API_V1_STR: str = "/api/v1"
     IS_SERVERLESS: bool = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
-    
+
     # Security
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "smartstock-in-haveri-karnataka-secure-jwt-secret-key-2026")
-    ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
-    
+    SECRET_KEY: str = resolve_secret_key()
+    ALGORITHM: str = resolve_jwt_algorithm()
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = resolve_access_token_expire_minutes()
+
     # Database
     DATABASE_URL: str = _resolve_database_url()
-    
+
     # Regional Defaults (Karnataka, India)
     DEFAULT_TIMEZONE: str = "Asia/Kolkata"
     DEFAULT_CURRENCY: str = "INR"
@@ -79,5 +218,6 @@ class Settings:
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = _build_cors_origins()
+
 
 settings = Settings()

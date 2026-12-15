@@ -11,6 +11,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, pass: string) => Promise<void>;
   register: (data: any) => Promise<void>;
+  acceptInvitation: (data: { token: string; full_name?: string; password?: string }) => Promise<void>;
   switchBusiness: (businessId: number) => Promise<void>;
   logout: () => void;
   refreshProfile: () => Promise<void>;
@@ -25,6 +26,7 @@ const AuthContext = createContext<AuthContextType>({
   isLoading: true,
   login: async () => {},
   register: async () => {},
+  acceptInvitation: async () => {},
   switchBusiness: async () => {},
   logout: () => {},
   refreshProfile: async () => {},
@@ -96,6 +98,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await refreshProfile();
   };
 
+  const acceptInvitation = async (data: { token: string; full_name?: string; password?: string }) => {
+    const res = await api.acceptInvitation(data);
+    localStorage.setItem("smartstock_token", res.access_token);
+    if (res.business_id) {
+      localStorage.setItem("smartstock_active_business_id", res.business_id.toString());
+    }
+    setToken(res.access_token);
+    await refreshProfile();
+  };
+
   const switchBusiness = async (businessId: number) => {
     const res = await api.switchBusiness(businessId);
     localStorage.setItem("smartstock_token", res.access_token);
@@ -124,6 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         login,
         register,
+        acceptInvitation,
         switchBusiness,
         logout,
         refreshProfile,

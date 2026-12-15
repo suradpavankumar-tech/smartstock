@@ -206,13 +206,14 @@ def test_full_kirana_store_simulation(client: TestClient):
 
     # 9. EVENING SHIFT CLOSING & CASH DRAWER RECONCILIATION
     # Expected Cash Formula:
-    # Opening Float (1500) + Cash Sales (728) - Cash Expenses (260) = 1,968.00
+    # Opening Float (1500) + Cash Sales (728) + Cash Khata Collections (200) - Cash Expenses (260) = 2,168.00
     curr_shift = client.get("/api/v1/cash-drawer/current", headers=headers).json()
-    assert curr_shift["expected_cash"] == 1968.0, f"Expected 1968.0, got {curr_shift['expected_cash']}"
+    assert curr_shift["cash_khata_collections"] == 200.0, f"Expected 200.0, got {curr_shift.get('cash_khata_collections')}"
+    assert curr_shift["expected_cash"] == 2168.0, f"Expected 2168.0, got {curr_shift['expected_cash']}"
 
-    # Cashier physical count is exactly 1968.00
+    # Cashier physical count is exactly 2168.00
     close_resp = client.post("/api/v1/cash-drawer/close", headers=headers, json={
-        "counted_cash": 1968.0
+        "counted_cash": 2168.0
     })
     assert close_resp.status_code == 200
     closed_shift = close_resp.json()

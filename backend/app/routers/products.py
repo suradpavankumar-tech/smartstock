@@ -13,10 +13,27 @@ from app.models.business import RoleEnum
 from app.models.inventory import MovementTypeEnum
 from app.schemas.product import ProductCreate, ProductUpdate, ProductOut, ProductImportResult
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.inventory_service import record_stock_movement
-from app.services.import_export_service import parse_and_validate_products_csv, execute_products_import
+from app.services.inventory_service import add_batch_stock, get_stock_breakdown_map
 
 router = APIRouter(prefix="/products", tags=["Products & Catalogue"])
+
+
+def _serialize_product_out(
+    product: Product,
+    breakdown: Optional[dict] = None,
+) -> ProductOut:
+    out = ProductOut.from_orm(product)
+    out.category_name = product.category.name if product.category else None
+    out.section_name = product.category.section_name if product.category else None
+    out.supplier_name = product.supplier.name if product.supplier else None
+    out.is_low_stock = product.current_stock <= product.reorder_threshold
+    if breakdown and product.id in breakdown:
+        saleable, expired = breakdown[product.id]
+        out.saleable_stock = saleable
+        out.expired_stock = expired
+    return out
+
+from app.services.import_export_service import parse_and_validate_products_csv, execute_products_import
 
 @router.get("/", response_model=List[ProductOut])
 def list_products(
@@ -57,16 +74,8 @@ def list_products(
         query = query.filter(Product.current_stock <= Product.reorder_threshold)
 
     products = query.order_by(Product.name).offset(skip).limit(limit).all()
-
-    results = []
-    for p in products:
-        out = ProductOut.from_orm(p)
-        out.category_name = p.category.name if p.category else None
-        out.section_name = p.category.section_name if p.category else None
-        out.supplier_name = p.supplier.name if p.supplier else None
-        out.is_low_stock = p.current_stock <= p.reorder_threshold
-        results.append(out)
-    return results
+    breakdown = get_stock_breakdown_map(db, ctx.business.id, products)
+    return [_serialize_product_out(p, breakdown) for p in products]
 
 @router.post("/", response_model=ProductOut)
 def create_product(
@@ -117,30 +126,20 @@ def create_product(
     db.add(product)
     db.flush()
 
-    # Record verified opening stock if provided
+    # Record verified opening stock + corresponding FEFO batch if initial_stock > 0
     if data.initial_stock > 0:
-        record_stock_movement(
+        add_batch_stock(
             db=db,
             business_id=ctx.business.id,
-            product_id=product.id,
-            movement_type=MovementTypeEnum.OPENING_STOCK,
+            product=product,
             quantity=data.initial_stock,
             unit_cost=data.purchase_cost,
+            movement_type=MovementTypeEnum.OPENING_STOCK,
+            batch_number=data.batch_number.strip() if data.batch_number else "OPENING-STOCK",
+            expiry_date=data.expiry_date,
             reason="Initial Opening Stock",
-            user_id=ctx.user.id
+            user_id=ctx.user.id,
         )
-
-    # Record batch if provided
-    if data.batch_number:
-        batch = ProductBatch(
-            business_id=ctx.business.id,
-            product_id=product.id,
-            batch_number=data.batch_number.strip(),
-            quantity=data.initial_stock,
-            purchase_cost=data.purchase_cost,
-            expiry_date=data.expiry_date
-        )
-        db.add(batch)
 
     db.commit()
     db.refresh(product)
@@ -155,12 +154,8 @@ def create_product(
         details={"name": product.name, "initial_stock": data.initial_stock}
     )
 
-    out = ProductOut.from_orm(product)
-    out.category_name = product.category.name if product.category else None
-    out.section_name = product.category.section_name if product.category else None
-    out.supplier_name = product.supplier.name if product.supplier else None
-    out.is_low_stock = product.current_stock <= product.reorder_threshold
-    return out
+    breakdown = get_stock_breakdown_map(db, ctx.business.id, [product])
+    return _serialize_product_out(product, breakdown)
 
 @router.get("/export/csv")
 def export_products_csv(
@@ -215,12 +210,8 @@ def get_product(
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
-    out = ProductOut.from_orm(product)
-    out.category_name = product.category.name if product.category else None
-    out.section_name = product.category.section_name if product.category else None
-    out.supplier_name = product.supplier.name if product.supplier else None
-    out.is_low_stock = product.current_stock <= product.reorder_threshold
-    return out
+    breakdown = get_stock_breakdown_map(db, ctx.business.id, [product])
+    return _serialize_product_out(product, breakdown)
 
 @router.put("/{product_id}", response_model=ProductOut)
 def update_product(
@@ -251,12 +242,8 @@ def update_product(
         details=data.dict(exclude_unset=True)
     )
 
-    out = ProductOut.from_orm(product)
-    out.category_name = product.category.name if product.category else None
-    out.section_name = product.category.section_name if product.category else None
-    out.supplier_name = product.supplier.name if product.supplier else None
-    out.is_low_stock = product.current_stock <= product.reorder_threshold
-    return out
+    breakdown = get_stock_breakdown_map(db, ctx.business.id, [product])
+    return _serialize_product_out(product, breakdown)
 
 @router.delete("/{product_id}")
 def archive_product(

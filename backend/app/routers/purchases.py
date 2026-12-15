@@ -6,7 +6,7 @@ from typing import List, Optional
 from app.database import get_db
 from app.models.purchase import PurchaseOrder, PurchaseOrderItem, POStatusEnum, Supplier
 from app.models.business import RoleEnum
-from app.schemas.purchase import POCreate, POOut, POItemOut, POReceiptCreate
+from app.schemas.purchase import POCreate, POOut, POItemOut, POReceiptCreate, POReceiptOut, POReceiptItemOut
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
 from app.services.purchase_service import create_purchase_order, receive_purchase_order_items
 
@@ -22,10 +22,25 @@ def format_po_out(po: PurchaseOrder) -> POOut:
             unit=item.product.unit if item.product else "piece",
             quantity_ordered=item.quantity_ordered,
             quantity_received=item.quantity_received,
+            remaining_quantity=item.remaining_quantity,
             unit_cost=item.unit_cost,
             tax_rate_percent=item.tax_rate_percent,
             total_cost=item.total_cost
         ))
+
+    receipts_out = [
+        POReceiptOut(
+            id=r.id,
+            purchase_order_id=r.purchase_order_id,
+            receipt_number=r.receipt_number,
+            received_date=r.received_date,
+            notes=r.notes,
+            idempotency_key=r.idempotency_key,
+            created_at=r.created_at,
+            items=[POReceiptItemOut.model_validate(ri) for ri in sorted(r.items, key=lambda x: x.id)],
+        )
+        for r in sorted(po.receipts, key=lambda x: x.id)
+    ]
 
     return POOut(
         id=po.id,
@@ -44,7 +59,8 @@ def format_po_out(po: PurchaseOrder) -> POOut:
         total_amount=po.total_amount,
         notes=po.notes,
         created_at=po.created_at,
-        items=items_out
+        items=items_out,
+        receipts=receipts_out,
     )
 
 @router.post("/orders", response_model=POOut)

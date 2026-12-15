@@ -9,7 +9,7 @@ from app.models.invoice import Invoice, InvoiceItem, SalesReturn, SalesReturnIte
 from app.models.business import RoleEnum
 from app.schemas.invoice import InvoiceCreate, InvoiceOut, InvoiceCancelRequest, SalesReturnCreate, SalesReturnOut
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.billing_service import create_sale_invoice, cancel_sale_invoice
+from app.services.billing_service import create_sale_invoice, cancel_sale_invoice, create_sales_return
 
 router = APIRouter(prefix="/invoices", tags=["Point of Sale & Invoices"])
 
@@ -117,3 +117,52 @@ def cancel_invoice(
     out = InvoiceOut.from_orm(cancelled)
     out.created_by_name = cancelled.created_by.full_name if cancelled.created_by else None
     return out
+
+
+@router.post("/returns", response_model=SalesReturnOut)
+def create_invoice_return(
+    req: SalesReturnCreate,
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
+    db: Session = Depends(get_db),
+):
+    sales_return = create_sales_return(
+        db=db,
+        business_id=ctx.business.id,
+        user_id=ctx.user.id,
+        data=req,
+    )
+    record_audit_log(
+        db=db,
+        business_id=ctx.business.id,
+        user_id=ctx.user.id,
+        action="CREATE_SALES_RETURN",
+        entity_type="sales_return",
+        entity_id=str(sales_return.id),
+        details={
+            "return_number": sales_return.return_number,
+            "invoice_id": sales_return.invoice_id,
+            "refund_amount": sales_return.refund_amount,
+            "reason": req.reason,
+        },
+    )
+    return sales_return
+
+
+@router.get("/{invoice_id}/returns", response_model=List[SalesReturnOut])
+def list_invoice_returns(
+    invoice_id: int,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: Session = Depends(get_db),
+):
+    invoice = db.query(Invoice).filter(
+        Invoice.id == invoice_id,
+        Invoice.business_id == ctx.business.id,
+    ).first()
+    if not invoice:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+    return (
+        db.query(SalesReturn)
+        .filter(SalesReturn.invoice_id == invoice_id, SalesReturn.business_id == ctx.business.id)
+        .order_by(desc(SalesReturn.created_at))
+        .all()
+    )

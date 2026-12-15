@@ -736,12 +736,13 @@ def tool_cash_till_status(db: Session, ctx: TenantContext) -> Dict[str, Any]:
     )
     open_shift_payload = None
     if active:
-        cash_sales, cash_expenses, cash_refunds, expected = _live_totals(db, active)
+        cash_sales, cash_khata, cash_expenses, cash_refunds, expected = _live_totals(db, active)
         open_shift_payload = {
             "shift_id": active.id,
             "opened_at": active.opened_at.strftime("%Y-%m-%d %H:%M"),
             "opening_float": active.opening_float,
             "cash_sales": cash_sales,
+            "cash_khata_collections": cash_khata,
             "cash_expenses": cash_expenses,
             "cash_refunds": cash_refunds,
             "expected_cash": expected,

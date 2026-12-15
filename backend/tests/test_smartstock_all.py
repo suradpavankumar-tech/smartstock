@@ -535,16 +535,34 @@ def test_staff_management_operations(client: TestClient):
     owner_membership_id = staff_list[0]["id"]
     assert staff_list[0]["role"] == "OWNER"
 
-    # 2. Invite a new Cashier
+    # 2. Invite a new Cashier (returns pending invitation + one-time invite_token)
     invite_resp = client.post("/api/v1/businesses/staff", headers=headers, json={
         "full_name": "Ramesh Cashier",
         "email": "ramesh_cashier@smartstock.in",
         "phone": "9876543210",
         "role": "CASHIER",
-        "temp_password": "cashier_pin_1234"
     })
-    assert invite_resp.status_code == 200
-    cashier_m = invite_resp.json()
+    assert invite_resp.status_code == 201, invite_resp.text
+    inv_data = invite_resp.json()
+    assert inv_data["status"] == "PENDING"
+    assert inv_data["role"] == "CASHIER"
+    assert inv_data["invite_token"]
+
+    # Invite must NOT attach member immediately
+    assert len(client.get("/api/v1/businesses/staff", headers=headers).json()) == 1
+
+    # Invited cashier explicitly accepts invitation and sets own password (>= 8 chars)
+    accept_resp = client.post("/api/v1/auth/invitations/accept", json={
+        "token": inv_data["invite_token"],
+        "full_name": "Ramesh Cashier",
+        "password": "CashierPassword123!",
+    })
+    assert accept_resp.status_code == 200, accept_resp.text
+    old_cashier_token = accept_resp.json()["access_token"]
+
+    staff_after_accept = client.get("/api/v1/businesses/staff", headers=headers).json()
+    assert len(staff_after_accept) == 2
+    cashier_m = next(s for s in staff_after_accept if s["email"] == "ramesh_cashier@smartstock.in")
     cashier_m_id = cashier_m["id"]
     assert cashier_m["role"] == "CASHIER"
     assert cashier_m["phone"] == "9876543210"
@@ -564,12 +582,13 @@ def test_staff_management_operations(client: TestClient):
     assert suspend_resp.status_code == 200
     assert suspend_resp.json()["is_active"] is False
 
-    # 5. Reset staff password/PIN
+    # 5. Reset single-tenant staff password (revokes old token)
     reset_resp = client.post(f"/api/v1/businesses/staff/{cashier_m_id}/reset-password", headers=headers, json={
-        "new_password": "NewSecurePin8899"
+        "new_password": "NewSecurePassword8899!"
     })
-    assert reset_resp.status_code == 200
+    assert reset_resp.status_code == 200, reset_resp.text
     assert "reset successfully" in reset_resp.json()["message"]
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old_cashier_token}"}).status_code == 401
 
     # 6. Safety check: Owner cannot remove themselves
     del_self_resp = client.delete(f"/api/v1/businesses/staff/{owner_membership_id}", headers=headers)

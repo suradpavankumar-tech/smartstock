@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.config import settings
+from app.config import resolve_environment, settings, validate_runtime_security
 from app.database import Base, SessionLocal, engine, ensure_tables_initialized
 import app.models  # ensures all models are imported before create_all
 
@@ -38,8 +38,7 @@ from app.routers import (
 from app.models.business import Business
 from app.smartstock_ai.monitoring.proactive_engine import run_proactive_scan
 
-# Initialize database tables
-ensure_tables_initialized()
+# Schema initialization / governance verification runs on application startup lifecycle
 
 
 async def _proactive_monitor_loop():
@@ -61,6 +60,13 @@ async def _proactive_monitor_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_runtime_security(check_cors=True)
+    if (
+        resolve_environment() in ("production", "staging")
+        or "PYTEST_CURRENT_TEST" not in os.environ
+        or os.getenv("RUN_STARTUP_SCHEMA_INIT_IN_TEST") == "1"
+    ):
+        ensure_tables_initialized()
     bg_task = None
     if (
         settings.AI_ENABLE_BACKGROUND_MONITOR
@@ -74,6 +80,8 @@ async def lifespan(app: FastAPI):
         if bg_task:
             bg_task.cancel()
 
+
+validate_runtime_security(check_cors=True)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

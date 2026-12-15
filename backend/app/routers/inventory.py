@@ -12,7 +12,7 @@ from app.models.business import RoleEnum
 from app.schemas.inventory import StockMovementOut, StockAdjustmentRequest, LowStockAlertOut
 from app.schemas.product import ProductBatchOut
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.inventory_service import record_stock_movement
+from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, sqlite_write_guard
 
 router = APIRouter(prefix="/inventory", tags=["Inventory Ledger & Alerts"])
 
@@ -48,27 +48,60 @@ def adjust_stock(
     ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
-    product = db.query(Product).filter(
-        Product.id == req.product_id,
-        Product.business_id == ctx.business.id
-    ).first()
+    if abs(req.quantity_change) <= 1e-6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Quantity change must be non-zero"
+        )
 
-    if not product:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+    with sqlite_write_guard(db):
+        try:
+            product = db.query(Product).filter(
+                Product.id == req.product_id,
+                Product.business_id == ctx.business.id
+            ).with_for_update().first()
 
-    m = record_stock_movement(
-        db=db,
-        business_id=ctx.business.id,
-        product_id=product.id,
-        movement_type=MovementTypeEnum.AUDIT_CORRECTION,
-        quantity=req.quantity_change,
-        unit_cost=product.purchase_cost,
-        reason=req.reason,
-        notes=req.notes,
-        user_id=ctx.user.id
-    )
-    db.commit()
-    db.refresh(m)
+            if not product:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+            if req.quantity_change < 0:
+                allow_exp = req.movement_type == MovementTypeEnum.DAMAGE_WASTAGE
+                allocs = deduct_batches_fefo(
+                    db=db,
+                    business_id=ctx.business.id,
+                    product=product,
+                    quantity_needed=abs(req.quantity_change),
+                    movement_type=req.movement_type,
+                    unit_cost=product.purchase_cost,
+                    reference_type="manual_adjustment",
+                    reason=req.reason,
+                    notes=req.notes,
+                    user_id=ctx.user.id,
+                    target_batch_id=req.batch_id,
+                    allow_expired=allow_exp,
+                )
+                m = allocs[-1][2]
+            else:
+                _batch, m = add_batch_stock(
+                    db=db,
+                    business_id=ctx.business.id,
+                    product=product,
+                    quantity=req.quantity_change,
+                    unit_cost=product.purchase_cost,
+                    movement_type=req.movement_type,
+                    batch_number=f"ADJ-IN-{product.id}-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}",
+                    target_batch_id=req.batch_id,
+                    reference_type="manual_adjustment",
+                    reason=req.reason,
+                    notes=req.notes,
+                    user_id=ctx.user.id,
+                )
+
+            db.commit()
+            db.refresh(m)
+        except Exception:
+            db.rollback()
+            raise
 
     record_audit_log(
         db=db,
@@ -77,7 +110,13 @@ def adjust_stock(
         action="MANUAL_STOCK_ADJUSTMENT",
         entity_type="stock_movement",
         entity_id=str(m.id),
-        details={"product_name": product.name, "quantity_change": req.quantity_change, "reason": req.reason}
+        details={
+            "product_name": product.name,
+            "quantity_change": req.quantity_change,
+            "movement_type": req.movement_type.value,
+            "batch_id": m.batch_id,
+            "reason": req.reason,
+        }
     )
 
     out = StockMovementOut.from_orm(m)

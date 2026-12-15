@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from app.models.invoice import PaymentMethodEnum, InvoiceStatusEnum
@@ -79,13 +79,23 @@ class SalesReturnCreate(BaseModel):
     invoice_id: int
     reason: str = Field(..., min_length=3)
     notes: Optional[str] = None
+    idempotency_key: Optional[str] = Field(None, max_length=120)
     items: List[SalesReturnItemCreate] = Field(..., min_length=1)
+
+    @field_validator("idempotency_key", mode="before")
+    @classmethod
+    def _clean_idempotency_key(cls, v):
+        if isinstance(v, str):
+            stripped = v.strip()
+            return stripped or None
+        return v
 
 class SalesReturnOut(BaseModel):
     id: int
     business_id: int
     invoice_id: int
     return_number: str
+    idempotency_key: Optional[str] = None
     refund_amount: float
     reason: str
     notes: Optional[str] = None
