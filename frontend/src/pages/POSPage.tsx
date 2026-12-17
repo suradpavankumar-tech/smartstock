@@ -7,6 +7,7 @@ import {
 import { api } from "../services/api";
 import { Product, Invoice, PaymentMethod, Business, CashShift } from "../types";
 import { useLanguage } from "../context/LanguageContext";
+import { useOfflineSync } from "../context/OfflineSyncContext";
 import { PrintableReceipt } from "../components/common/PrintableReceipt";
 import { announcePayment } from "../utils/soundbox";
 import { buildWhatsAppUrl, openWhatsAppUrl, buildInvoiceWhatsAppMessage } from "../utils/whatsapp";
@@ -25,6 +26,7 @@ interface CartItem {
 
 export const POSPage: React.FC = () => {
   const { t, language, formatMoney, tData } = useLanguage();
+  const { isOnline, enqueueAction } = useOfflineSync();
   const [business, setBusiness] = useState<Business | null>(null);
   const [businessLoaded, setBusinessLoaded] = useState(false);
   
@@ -360,28 +362,45 @@ export const POSPage: React.FC = () => {
     }
 
     const idempotency_key = "pos-inv-" + Date.now() + "-" + Math.random().toString(36).substring(2, 8);
+    const extraNote = paymentMethod === "CREDIT" && parsedPaidNow > 0
+      ? `Upfront Paid: ₹${parsedPaidNow.toFixed(2)} (${upfrontTender}), Khata Due: ₹${creditDue.toFixed(2)}`
+      : "";
+    const combinedNotes = [notes.trim(), extraNote].filter(Boolean).join(" • ") || undefined;
+
+    const invoiceData = {
+      customer_name: customerName.trim() || undefined,
+      customer_phone: customerPhone.trim() || undefined,
+      payment_method: paymentMethod,
+      discount_amount: overallDiscount,
+      paid_amount: paymentMethod === "CREDIT" ? parsedPaidNow : grandTotal,
+      notes: combinedNotes,
+      idempotency_key,
+      items: cart.map((item) => ({
+        product_id: item.product.id,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        discount_amount: item.discount_amount,
+      })),
+    };
+
+    const queueOfflineBill = async () => {
+      await enqueueAction("CREATE_INVOICE", invoiceData);
+      setCart([]);
+      setQuantityDrafts({});
+      setCustomerName("");
+      setCustomerPhone("");
+      setOverallDiscount(0);
+      setPaidNowAmount("0");
+      setNotes("");
+      setScannedToast("Offline mode: invoice queued for automatic cloud sync.");
+      setTimeout(() => setScannedToast(null), 4000);
+    };
 
     try {
-      const extraNote = paymentMethod === "CREDIT" && parsedPaidNow > 0
-        ? `Upfront Paid: ₹${parsedPaidNow.toFixed(2)} (${upfrontTender}), Khata Due: ₹${creditDue.toFixed(2)}`
-        : "";
-      const combinedNotes = [notes.trim(), extraNote].filter(Boolean).join(" • ") || undefined;
-
-      const invoiceData = {
-        customer_name: customerName.trim() || undefined,
-        customer_phone: customerPhone.trim() || undefined,
-        payment_method: paymentMethod,
-        discount_amount: overallDiscount,
-        paid_amount: paymentMethod === "CREDIT" ? parsedPaidNow : grandTotal,
-        notes: combinedNotes,
-        idempotency_key,
-        items: cart.map((item) => ({
-          product_id: item.product.id,
-          quantity: item.quantity,
-          unit_price: item.unit_price,
-          discount_amount: item.discount_amount,
-        })),
-      };
+      if (!isOnline || !navigator.onLine) {
+        await queueOfflineBill();
+        return;
+      }
 
       const result = await api.createInvoice(invoiceData);
       setCompletedInvoice(result);
@@ -403,7 +422,17 @@ export const POSPage: React.FC = () => {
       loadProducts(); // refresh on-hand stock
       loadCashShift(); // refresh cash register live balance
     } catch (err: any) {
-      setErrorMessage(err.message || "Checkout failed. Please verify stock availability.");
+      const msg = err?.message || "";
+      if (msg.includes("Network unavailable") || !navigator.onLine) {
+        try {
+          await queueOfflineBill();
+          return;
+        } catch (queueErr: any) {
+          setErrorMessage(queueErr?.message || "Failed to queue offline invoice.");
+          return;
+        }
+      }
+      setErrorMessage(msg || "Checkout failed. Please verify stock availability.");
     } finally {
       setIsSubmitting(false);
     }

@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 from datetime import datetime, date, timedelta
 from typing import Dict, Any, Optional, List, Tuple
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -139,7 +140,10 @@ def generate_product_forecast(
     ).first()
 
     if not product:
-        raise ValueError(f"Product {product_id} not found in this shop")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Product {product_id} not found in this shop",
+        )
 
     df = fetch_product_daily_sales(db, business_id, product_id)
     n_days = len(df)
@@ -231,7 +235,7 @@ def generate_product_forecast(
             selected_model="7-Day Rolling Trend & Day-of-Week Seasonality",
             confidence_level="MEDIUM",
             mae=round(std_dev * 0.5, 2),
-            wape=round(min(25.0, (std_dev / daily_avg) * 35.0), 1),
+            wape=round(min(25.0, (std_dev / daily_avg) * 35.0), 1) if daily_avg > 0 else 0.0,
             model_version=MODEL_VERSION,
             trained_at=now_str,
             stockout_risk_days=days_left,

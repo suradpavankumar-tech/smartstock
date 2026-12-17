@@ -19,7 +19,7 @@ def list_expenses(
     end_date: Optional[date] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     query = db.query(Expense).filter(Expense.business_id == ctx.business.id)

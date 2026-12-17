@@ -95,9 +95,11 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
   // Initialize camera stream
   useEffect(() => {
     let activeStream: MediaStream | null = null;
+    let isMounted = true;
 
     const startCamera = async () => {
       try {
+        if (!isMounted) return;
         setCameraError(null);
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error("Camera video access is not supported on this browser.");
@@ -112,6 +114,11 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
           audio: false,
         });
 
+        if (!isMounted) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
         activeStream = s;
         setStream(s);
 
@@ -120,6 +127,7 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
           videoRef.current.play().catch(() => {});
         }
       } catch (err: any) {
+        if (!isMounted) return;
         console.warn("Camera start failed, falling back to manual barcode input:", err);
         setCameraError(
           err.name === "NotAllowedError"
@@ -132,6 +140,7 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
     startCamera();
 
     return () => {
+      isMounted = false;
       if (activeStream) {
         activeStream.getTracks().forEach((t) => t.stop());
       }

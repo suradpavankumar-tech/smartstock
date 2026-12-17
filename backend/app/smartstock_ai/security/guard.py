@@ -141,7 +141,9 @@ def inspect_prompt_security(prompt: str) -> SecurityInspection:
 
 
 def is_tool_allowed(role: str, tool_name: str) -> bool:
-    allowed = ROLE_ALLOWED_TOOLS.get(role, CASHIER_TOOLS)
+    allowed = ROLE_ALLOWED_TOOLS.get(role)
+    if allowed is None:
+        return False
     return tool_name in allowed
 
 
@@ -151,8 +153,9 @@ def can_approve_action(role: str, action_type: str) -> bool:
 
 
 def get_role_tool_partition(role: str) -> Tuple[List[str], List[str]]:
-    allowed = sorted(ROLE_ALLOWED_TOOLS.get(role, CASHIER_TOOLS))
-    restricted = sorted(OWNER_TOOLS - ROLE_ALLOWED_TOOLS.get(role, CASHIER_TOOLS))
+    allowed_set = ROLE_ALLOWED_TOOLS.get(role, set())
+    allowed = sorted(allowed_set)
+    restricted = sorted(OWNER_TOOLS - allowed_set)
     return allowed, restricted
 
 

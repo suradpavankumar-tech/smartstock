@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime
 from app.models.inventory import MovementTypeEnum
@@ -26,8 +26,10 @@ class StockMovementOut(BaseModel):
         from_attributes = True
 
 class StockAdjustmentRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     product_id: int
-    quantity_change: float = Field(..., description="Positive to add, negative to deduct")
+    quantity_change: float = Field(..., allow_inf_nan=False, description="Positive to add, negative to deduct")
     reason: str = Field(..., min_length=3, description="Audit reason for manual stock correction")
     notes: Optional[str] = None
     movement_type: MovementTypeEnum = MovementTypeEnum.AUDIT_CORRECTION

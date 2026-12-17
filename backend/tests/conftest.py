@@ -26,6 +26,15 @@ def setup_test_db():
         except Exception:
             pass
 
+@pytest.fixture(autouse=True)
+def isolate_test_db(setup_test_db):
+    with test_engine.begin() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(table.delete())
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    yield
+
 @pytest.fixture
 def db_session():
     db = TestingSessionLocal()

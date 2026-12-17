@@ -16,9 +16,9 @@ logger = logging.getLogger(__name__)
 def select_gemini_model(mode: str) -> tuple[str, str]:
     """Selects (model_name, thinking_level) based on response mode."""
     if mode in ("DEEP_ANALYSIS", "AGENT"):
-        model = getattr(settings, "GEMINI_REASONING_MODEL", "gemini-4-argon") or "gemini-4-argon"
+        model = getattr(settings, "GEMINI_REASONING_MODEL", "gemini-2.5-pro") or "gemini-2.5-pro"
         return model, "medium"
-    model = getattr(settings, "GEMINI_FAST_MODEL", None) or settings.GEMINI_MODEL or "gemini-3.8-flash"
+    model = getattr(settings, "GEMINI_FAST_MODEL", None) or settings.GEMINI_MODEL or "gemini-2.5-flash"
     return model, "minimal"
 
 
@@ -43,7 +43,7 @@ def get_llm_status() -> Dict[str, Any]:
         "gemini_models": {
             "fast": gemini_fast,
             "reasoning": gemini_deep,
-            "lite": getattr(settings, "GEMINI_LITE_MODEL", "gemini-3.5-flash-lite"),
+            "lite": getattr(settings, "GEMINI_LITE_MODEL", "gemini-2.5-flash-lite"),
         },
     }
 
@@ -178,8 +178,8 @@ def maybe_synthesize_with_llm(
 
     user_payload = _serialize_payload_bounded(payload_dict, max_chars=24000)
 
-    try:
-        if settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.strip():
+    if settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.strip():
+        try:
             model = settings.OPENAI_REASONING_MODEL if mode in ("DEEP_ANALYSIS", "AGENT") else settings.OPENAI_FAST_MODEL
             base = settings.OPENAI_BASE_URL.rstrip("/")
             messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
@@ -199,8 +199,13 @@ def maybe_synthesize_with_llm(
                 usage = int(data.get("usage", {}).get("total_tokens", 0) or len(text.split()))
                 if text:
                     return text, usage, f"openai:{model}"
+            else:
+                logger.warning("OpenAI provider returned HTTP %s; failing over to Gemini if available.", resp.status_code)
+        except Exception as exc:
+            logger.warning("OpenAI provider error (%s); failing over to Gemini if available.", exc)
 
-        if settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip() and genai is not None:
+    if settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip() and genai is not None:
+        try:
             model, thinking_level = select_gemini_model(mode)
             client = genai.Client(api_key=settings.GEMINI_API_KEY.strip())
             gen_cfg = {"thinking_level": thinking_level}
@@ -254,8 +259,8 @@ def maybe_synthesize_with_llm(
                 text, usage = _extract_interaction_text_and_tokens(interaction)
                 if text:
                     return text, usage, f"gemini:{model}"
-    except Exception as exc:
-        logger.warning("External LLM enhancement fallback to deterministic Business Brain: %s", exc)
+        except Exception as exc:
+            logger.warning("Gemini provider fallback to deterministic Business Brain: %s", exc)
 
     est_tokens = max(24, int(len((user_query + deterministic_summary).split()) * 1.35))
     return deterministic_summary, est_tokens, "smartstock-deterministic-brain"

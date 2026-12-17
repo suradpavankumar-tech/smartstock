@@ -58,15 +58,66 @@ def get_financial_summary(
     discounts = round(float(invoices_q.discounts or 0.0), 2)
     cogs = round(float(invoices_q.cogs or 0.0), 2)
 
-    # 2. Sales Returns
-    returns_sum = db.query(
-        func.coalesce(func.sum(SalesReturn.refund_amount), 0.0)
-    ).filter(
-        SalesReturn.business_id == business_id,
-        SalesReturn.created_at >= start_dt,
-        SalesReturn.created_at <= end_dt
-    ).scalar() or 0.0
-    returns = round(float(returns_sum), 2)
+    # 2. Partial Sales Returns on still-COMPLETED invoices ONLY
+    # Full returns flip Invoice.status to REFUNDED (excluded above), so subtracting their
+    # SalesReturn rows would double-subtract them from other completed invoices.
+    completed_returns = (
+        db.query(SalesReturn)
+        .join(Invoice, Invoice.id == SalesReturn.invoice_id)
+        .filter(
+            SalesReturn.business_id == business_id,
+            Invoice.business_id == business_id,
+            Invoice.status == InvoiceStatusEnum.COMPLETED,
+            SalesReturn.created_at >= start_dt,
+            SalesReturn.created_at <= end_dt,
+        )
+        .all()
+    )
+    returns_pretax = 0.0
+    returned_cogs = 0.0
+    for sr in completed_returns:
+        inv = sr.invoice
+        inv_items = inv.items if inv else []
+        by_pid: Dict[int, List[InvoiceItem]] = {}
+        for ii in inv_items:
+            by_pid.setdefault(ii.product_id, []).append(ii)
+
+        raw_sr_pretax = 0.0
+        raw_sr_subtotal_sum = 0.0
+        sr_cogs = 0.0
+        for ri in sr.items:
+            matched = by_pid.get(ri.product_id, [])
+            qty_sum = sum(float(m.quantity or 0.0) for m in matched)
+            if inv and float(inv.tax_amount or 0.0) <= 0.0:
+                eff_tax_rate = 0.0
+            elif matched and qty_sum > 0:
+                eff_tax_rate = sum(float(m.tax_rate_percent or 0.0) * float(m.quantity or 0.0) for m in matched) / qty_sum
+            else:
+                eff_tax_rate = 0.0
+
+            sub = float(ri.refund_subtotal or 0.0)
+            raw_sr_subtotal_sum += sub
+            raw_sr_pretax += sub / (1.0 + eff_tax_rate / 100.0)
+
+            if matched and qty_sum > 0:
+                avg_unit_cost = sum(float(m.total_cost or 0.0) for m in matched) / qty_sum
+                sr_cogs += float(ri.quantity or 0.0) * avg_unit_cost
+
+        if not sr.items:
+            inv_taxable = max(0.0, float((inv.subtotal or 0.0) - (inv.discount_amount or 0.0))) if inv else 0.0
+            eff_inv_rate = (float(inv.tax_amount or 0.0) / inv_taxable) if (inv and inv_taxable > 0) else 0.0
+            raw_sr_pretax = float(sr.refund_amount or 0.0) / (1.0 + eff_inv_rate)
+        elif raw_sr_subtotal_sum > 0 and float(sr.refund_amount or 0.0) < raw_sr_subtotal_sum:
+            raw_sr_pretax *= float(sr.refund_amount or 0.0) / raw_sr_subtotal_sum
+
+        if inv and sr_cogs > float(inv.total_cost or 0.0):
+            sr_cogs = float(inv.total_cost or 0.0)
+
+        returns_pretax += raw_sr_pretax
+        returned_cogs += sr_cogs
+
+    returns = round(returns_pretax, 2)
+    cogs = max(0.0, round(cogs - returned_cogs, 2))
 
     net_sales = max(0.0, round(gross_sales - discounts - returns, 2))
     gross_profit = round(net_sales - cogs, 2)
@@ -428,10 +479,24 @@ def get_gstr1_report(
 
         # Process invoice items for B2CS and HSN
         items = db.query(InvoiceItem).filter(InvoiceItem.invoice_id == inv.id).all()
+        raw_items_taxable_sum = sum(round(float(it.total_amount) - float(it.tax_amount), 2) for it in items)
+        taxable_scale = (
+            (inv_taxable / raw_items_taxable_sum)
+            if (raw_items_taxable_sum > 0 and abs(raw_items_taxable_sum - inv_taxable) > 0.02)
+            else 1.0
+        )
+        raw_items_total_sum = sum(round(float(it.total_amount), 2) for it in items)
+        total_scale = (
+            (inv_total / raw_items_total_sum)
+            if (raw_items_total_sum > 0 and abs(raw_items_total_sum - inv_total) > 0.02)
+            else 1.0
+        )
         for it in items:
             rate = round(float(it.tax_rate_percent or 0.0), 1)
-            item_taxable = round(it.total_amount - it.tax_amount, 2)
-            half_tax = round(it.tax_amount / 2.0, 2)
+            item_taxable = round((float(it.total_amount) - float(it.tax_amount)) * taxable_scale, 2)
+            item_cgst = round(float(it.tax_amount) / 2.0, 2)
+            item_sgst = round(float(it.tax_amount) - item_cgst, 2)
+            item_total = round(float(it.total_amount) * total_scale, 2)
 
             # B2CS (if not B2B)
             if not is_b2b:
@@ -445,9 +510,9 @@ def get_gstr1_report(
                         "invoices": set()
                     }
                 b2cs_dict[rate]["taxable_value"] += item_taxable
-                b2cs_dict[rate]["cgst_amount"] += half_tax
-                b2cs_dict[rate]["sgst_amount"] += half_tax
-                b2cs_dict[rate]["total_amount"] += round(it.total_amount, 2)
+                b2cs_dict[rate]["cgst_amount"] += item_cgst
+                b2cs_dict[rate]["sgst_amount"] += item_sgst
+                b2cs_dict[rate]["total_amount"] += item_total
                 b2cs_dict[rate]["invoices"].add(inv.id)
 
             # HSN / Item summary
@@ -465,9 +530,9 @@ def get_gstr1_report(
                 }
             hsn_dict[item_key]["total_quantity"] += it.quantity
             hsn_dict[item_key]["taxable_value"] += item_taxable
-            hsn_dict[item_key]["cgst_amount"] += half_tax
-            hsn_dict[item_key]["sgst_amount"] += half_tax
-            hsn_dict[item_key]["total_amount"] += round(it.total_amount, 2)
+            hsn_dict[item_key]["cgst_amount"] += item_cgst
+            hsn_dict[item_key]["sgst_amount"] += item_sgst
+            hsn_dict[item_key]["total_amount"] += item_total
 
     b2cs_list = [
         Gstr1B2csItem(

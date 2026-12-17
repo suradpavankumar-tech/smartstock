@@ -59,12 +59,16 @@ class SupplierOut(BaseModel):
         from_attributes = True
 
 class POItemCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     product_id: int
-    quantity_ordered: float = Field(..., gt=0)
-    unit_cost: float = Field(..., ge=0)
-    tax_rate_percent: float = Field(0.0, ge=0)
+    quantity_ordered: float = Field(..., gt=0, allow_inf_nan=False)
+    unit_cost: float = Field(..., ge=0, allow_inf_nan=False)
+    tax_rate_percent: float = Field(0.0, ge=0, le=100, allow_inf_nan=False)
 
 class POCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     supplier_id: int
     order_date: date = Field(default_factory=date.today)
     expected_delivery_date: Optional[date] = None
@@ -141,6 +145,8 @@ class ReceiptItemInput(BaseModel):
     expiry_date: Optional[date] = None
 
 class POReceiptCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     notes: Optional[str] = None
     idempotency_key: Optional[str] = Field(default=None, max_length=120)
     items: List[ReceiptItemInput] = Field(..., min_length=1)

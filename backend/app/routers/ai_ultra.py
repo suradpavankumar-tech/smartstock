@@ -347,7 +347,7 @@ async def ai_ultra_chat_stream(
 @router.get("/approvals", response_model=List[AIApprovalOut])
 def list_approvals(
     status_filter: Optional[str] = Query(None, alias="status"),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     q = db.query(AIApproval).filter(AIApproval.business_id == ctx.business.id)
@@ -393,7 +393,7 @@ def reject_ai_action(
 @router.get("/alerts", response_model=List[AIAlertOut])
 def list_ai_alerts(
     auto_scan: bool = True,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     if auto_scan:
@@ -410,7 +410,7 @@ def list_ai_alerts(
 
 @router.post("/alerts/scan", response_model=List[AIAlertOut])
 def trigger_ai_alert_scan(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     return run_proactive_scan(db, ctx.business.id, force=True)
@@ -420,7 +420,7 @@ def trigger_ai_alert_scan(
 def update_ai_alert_status(
     alert_id: int,
     req: AIAlertStatusUpdate,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     alert = db.query(AIAlert).filter(AIAlert.id == alert_id, AIAlert.business_id == ctx.business.id).first()
@@ -436,7 +436,7 @@ def update_ai_alert_status(
 
 @router.get("/briefing", response_model=AIBriefingOut)
 def get_ai_daily_briefing(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     return build_daily_briefing(db, ctx)
@@ -447,12 +447,33 @@ async def upload_ai_document(
     file: UploadFile = File(...),
     document_type: str = Form("PURCHASE_INVOICE"),
     conversation_id: Optional[int] = Form(None),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
-    raw_bytes = await file.read()
-    if len(raw_bytes) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Uploaded document exceeds 10 MB limit")
+    if conversation_id is not None:
+        conv = (
+            db.query(AIConversation.id)
+            .filter(
+                AIConversation.id == conversation_id,
+                AIConversation.business_id == ctx.business.id,
+                AIConversation.user_id == ctx.user.id,
+            )
+            .first()
+        )
+        if not conv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+
+    chunks: List[bytes] = []
+    total_size = 0
+    while True:
+        chunk = await file.read(65536)
+        if not chunk:
+            break
+        total_size += len(chunk)
+        if total_size > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded document exceeds 10 MB limit")
+        chunks.append(chunk)
+    raw_bytes = b"".join(chunks)
 
     ext_status, raw_excerpt, extracted = extract_and_match_document(
         db=db,
@@ -491,7 +512,7 @@ async def upload_ai_document(
 
 @router.get("/documents", response_model=List[AIDocumentOut])
 def list_ai_documents(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     rows = (
@@ -506,7 +527,7 @@ def list_ai_documents(
 
 @router.get("/memories", response_model=List[AIMemoryOut])
 def list_ai_memories(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     return (
@@ -520,7 +541,7 @@ def list_ai_memories(
 @router.post("/memories", response_model=AIMemoryOut, status_code=status.HTTP_201_CREATED)
 def create_ai_memory(
     req: AIMemoryCreate,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     if contains_secret_pattern(req.memory_value) or contains_secret_pattern(req.memory_key):
@@ -546,7 +567,7 @@ def create_ai_memory(
 @router.delete("/memories/{memory_id}")
 def delete_ai_memory(
     memory_id: int,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db),
 ):
     mem = db.query(AIMemory).filter(AIMemory.id == memory_id, AIMemory.business_id == ctx.business.id).first()

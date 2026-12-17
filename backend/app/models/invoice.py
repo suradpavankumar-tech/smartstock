@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, DateTime, Enum, ForeignKey, Float, Text, UniqueConstraint
+from sqlalchemy import Column, Integer, String, DateTime, Enum, ForeignKey, Float, Text, UniqueConstraint, Index, text
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -49,6 +49,14 @@ class Invoice(Base):
 
     __table_args__ = (
         UniqueConstraint("business_id", "invoice_number", name="uq_business_invoice_number"),
+        Index(
+            "uq_invoice_business_idempotency",
+            "business_id",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
     business = relationship("Business", back_populates="invoices")

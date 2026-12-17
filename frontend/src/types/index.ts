@@ -194,6 +194,32 @@ export interface Invoice {
   items: InvoiceItem[];
 }
 
+export interface SalesReturnItemPayload {
+  product_id: number;
+  quantity: number;
+  restock_inventory: "YES" | "NO";
+}
+
+export interface SalesReturnCreateRequest {
+  invoice_id: number;
+  reason: string;
+  notes?: string;
+  idempotency_key?: string;
+  items: SalesReturnItemPayload[];
+}
+
+export interface SalesReturn {
+  id: number;
+  business_id: number;
+  invoice_id: number;
+  return_number: string;
+  idempotency_key?: string | null;
+  refund_amount: number;
+  reason: string;
+  notes?: string | null;
+  created_at: string;
+}
+
 export interface Supplier {
   id: number;
   business_id: number;

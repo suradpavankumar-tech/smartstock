@@ -171,6 +171,8 @@ class AIChatResponse(BaseModel):
 
 
 class AIApprovalDecisionRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     note: Optional[str] = Field(default=None, max_length=500)
     edited_payload: Optional[Dict[str, Any]] = None
 

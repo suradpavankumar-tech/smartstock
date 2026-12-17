@@ -5,6 +5,7 @@ from typing import List, Optional
 from datetime import date
 
 from app.database import get_db
+from app.models.business import RoleEnum
 from app.schemas.analytics import (
     FinancialSummaryOut,
     DailySalesPoint,
@@ -13,7 +14,7 @@ from app.schemas.analytics import (
     StockAgeingReportOut,
     Gstr1ReportOut
 )
-from app.dependencies import get_tenant_context, TenantContext
+from app.dependencies import require_roles, TenantContext
 from app.services.analytics_service import (
     get_financial_summary,
     get_daily_sales_trend,
@@ -30,7 +31,7 @@ router = APIRouter(prefix="/analytics", tags=["Financial Analytics & Reports"])
 def financial_summary(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     return get_financial_summary(
@@ -43,7 +44,7 @@ def financial_summary(
 @router.get("/daily-sales", response_model=List[DailySalesPoint])
 def daily_sales_trend(
     days: int = Query(14, ge=7, le=90),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     return get_daily_sales_trend(
@@ -55,7 +56,7 @@ def daily_sales_trend(
 @router.get("/top-products", response_model=List[ProductPerformancePoint])
 def top_products_performance(
     limit: int = Query(10, ge=1, le=50),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     return get_product_performance(
@@ -66,7 +67,7 @@ def top_products_performance(
 
 @router.get("/categories", response_model=List[CategoryPerformancePoint])
 def category_performance(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     return get_category_performance(
@@ -76,7 +77,7 @@ def category_performance(
 
 @router.get("/stock-ageing", response_model=StockAgeingReportOut)
 def stock_ageing_report(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     return get_stock_ageing_report(
@@ -88,7 +89,7 @@ def stock_ageing_report(
 def gstr1_report(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     return get_gstr1_report(
@@ -102,7 +103,7 @@ def gstr1_report(
 def gstr1_export_csv(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     report = get_gstr1_report(

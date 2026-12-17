@@ -1,3 +1,4 @@
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from typing import List, Dict, Any, Optional
@@ -245,8 +246,11 @@ def simulate_price_elasticity(
         query = query.filter(Product.id == product_id)
 
     products = query.all()
-    if not products:
-        products = db.query(Product).filter(Product.business_id == business_id).all()
+    if product_id is not None and not products:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Product {product_id} not found in this shop",
+        )
 
     sales_rate_map = get_active_sales_velocity(db, business_id)
 

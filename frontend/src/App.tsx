@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense, lazy, Component, ReactNode } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { LanguageProvider, useLanguage } from "./context/LanguageContext";
+import { LanguageProvider } from "./context/LanguageContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { OfflineSyncProvider } from "./context/OfflineSyncContext";
 
@@ -12,33 +12,98 @@ import { FloatingAiLauncher } from "./components/ai/FloatingAiLauncher";
 import { AIModeType, InvitationPreview } from "./types";
 import { api } from "./services/api";
 
-// Pages
-import { LandingPage } from "./pages/LandingPage";
-import { DashboardPage } from "./pages/DashboardPage";
-import { POSPage } from "./pages/POSPage";
-import { ProductsPage } from "./pages/ProductsPage";
-import { InventoryPage } from "./pages/InventoryPage";
-import { PurchasesPage } from "./pages/PurchasesPage";
-import { SuppliersPage } from "./pages/SuppliersPage";
-import { SalesHistoryPage } from "./pages/SalesHistoryPage";
-import { CustomersPage } from "./pages/CustomersPage";
-import { ExpensesPage } from "./pages/ExpensesPage";
-import { AnalyticsPage } from "./pages/AnalyticsPage";
-import { ForecastingPage } from "./pages/ForecastingPage";
-import { ReorderPage } from "./pages/ReorderPage";
-import { StockAgeingPage } from "./pages/StockAgeingPage";
-import { ReconciliationPage } from "./pages/ReconciliationPage";
-import { SimulatorPage } from "./pages/SimulatorPage";
-import { AgentPage } from "./pages/AgentPage";
-import { AnomaliesPage } from "./pages/AnomaliesPage";
-import { SyncStatusPage } from "./pages/SyncStatusPage";
-import { StaffPage } from "./pages/StaffPage";
-import { AuditPage } from "./pages/AuditPage";
-import { SettingsPage } from "./pages/SettingsPage";
+// Route-level code splitting via React.lazy
+const LandingPage = lazy(() => import("./pages/LandingPage").then((m) => ({ default: m.LandingPage })));
+const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const POSPage = lazy(() => import("./pages/POSPage").then((m) => ({ default: m.POSPage })));
+const ProductsPage = lazy(() => import("./pages/ProductsPage").then((m) => ({ default: m.ProductsPage })));
+const InventoryPage = lazy(() => import("./pages/InventoryPage").then((m) => ({ default: m.InventoryPage })));
+const PurchasesPage = lazy(() => import("./pages/PurchasesPage").then((m) => ({ default: m.PurchasesPage })));
+const SuppliersPage = lazy(() => import("./pages/SuppliersPage").then((m) => ({ default: m.SuppliersPage })));
+const SalesHistoryPage = lazy(() => import("./pages/SalesHistoryPage").then((m) => ({ default: m.SalesHistoryPage })));
+const CustomersPage = lazy(() => import("./pages/CustomersPage").then((m) => ({ default: m.CustomersPage })));
+const ExpensesPage = lazy(() => import("./pages/ExpensesPage").then((m) => ({ default: m.ExpensesPage })));
+const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })));
+const ForecastingPage = lazy(() => import("./pages/ForecastingPage").then((m) => ({ default: m.ForecastingPage })));
+const ReorderPage = lazy(() => import("./pages/ReorderPage").then((m) => ({ default: m.ReorderPage })));
+const StockAgeingPage = lazy(() => import("./pages/StockAgeingPage").then((m) => ({ default: m.StockAgeingPage })));
+const ReconciliationPage = lazy(() => import("./pages/ReconciliationPage").then((m) => ({ default: m.ReconciliationPage })));
+const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((m) => ({ default: m.SimulatorPage })));
+const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
+const AnomaliesPage = lazy(() => import("./pages/AnomaliesPage").then((m) => ({ default: m.AnomaliesPage })));
+const SyncStatusPage = lazy(() => import("./pages/SyncStatusPage").then((m) => ({ default: m.SyncStatusPage })));
+const StaffPage = lazy(() => import("./pages/StaffPage").then((m) => ({ default: m.StaffPage })));
+const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+
+const ALLOWED_ROLES_BY_TAB: Record<NavItemKey, string[]> = {
+  overview: ["OWNER", "MANAGER", "CASHIER"],
+  pos: ["OWNER", "MANAGER", "CASHIER"],
+  products: ["OWNER", "MANAGER", "CASHIER"],
+  categories: ["OWNER", "MANAGER", "CASHIER"],
+  inventory: ["OWNER", "MANAGER"],
+  purchases: ["OWNER", "MANAGER"],
+  suppliers: ["OWNER", "MANAGER"],
+  sales: ["OWNER", "MANAGER", "CASHIER"],
+  customers: ["OWNER", "MANAGER", "CASHIER"],
+  expenses: ["OWNER", "MANAGER"],
+  analytics: ["OWNER", "MANAGER"],
+  forecasting: ["OWNER", "MANAGER"],
+  reorder: ["OWNER", "MANAGER"],
+  "stock-ageing": ["OWNER", "MANAGER"],
+  reconciliation: ["OWNER", "MANAGER"],
+  simulator: ["OWNER", "MANAGER"],
+  agent: ["OWNER", "MANAGER", "CASHIER"],
+  anomalies: ["OWNER", "MANAGER"],
+  sync: ["OWNER", "MANAGER", "CASHIER"],
+  staff: ["OWNER"],
+  audit: ["OWNER", "MANAGER"],
+  settings: ["OWNER"],
+};
+
+class AppErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, { hasError: boolean; message: string }> {
+  constructor(props: { children: ReactNode; resetKey?: string }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error" };
+  }
+  componentDidUpdate(prevProps: { resetKey?: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: "" });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-6 rounded-2xl bg-slate-900/90 border border-rose-500/30 text-slate-100 space-y-3">
+          <h2 className="text-base font-bold text-rose-300">Something went wrong displaying this view</h2>
+          <p className="text-xs text-slate-300">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: "" })}
+            className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+          >
+            Retry View
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const PageLoaderFallback: React.FC = () => (
+  <div className="min-h-[240px] flex items-center justify-center text-xs text-slate-400">
+    Loading module...
+  </div>
+);
 
 const MainLayout: React.FC = () => {
-  const { isAuthenticated, isLoading, user, acceptInvitation } = useAuth();
+  const { isAuthenticated, isLoading, user, currentBusiness, acceptInvitation } = useAuth();
   const [currentTab, setCurrentTab] = useState<NavItemKey>("overview");
+  const activeRole = currentBusiness?.role || "CASHIER";
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aiPromptRequest, setAiPromptRequest] = useState<{
     text: string;
@@ -92,6 +157,13 @@ const MainLayout: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const allowedRoles = ALLOWED_ROLES_BY_TAB[currentTab] || ["OWNER"];
+    if (currentBusiness?.role && !allowedRoles.includes(currentBusiness.role)) {
+      setCurrentTab("overview");
+    }
+  }, [currentBusiness?.role, currentTab]);
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center text-white text-sm animate-pulse">
@@ -101,17 +173,42 @@ const MainLayout: React.FC = () => {
   }
 
   if (!isAuthenticated) {
-    return <LandingPage />;
+    return (
+      <Suspense fallback={<PageLoaderFallback />}>
+        <LandingPage />
+      </Suspense>
+    );
   }
 
   const renderContent = () => {
+    const allowedRoles = ALLOWED_ROLES_BY_TAB[currentTab] || ["OWNER"];
+    if (!allowedRoles.includes(activeRole)) {
+      return (
+        <div className="p-6 rounded-2xl bg-slate-900/80 border border-amber-500/30 text-slate-100 space-y-3">
+          <h2 className="text-base font-bold text-amber-300">Access Restricted</h2>
+          <p className="text-xs text-slate-300">
+            Your role ({activeRole}) does not have permission to open this module.
+          </p>
+          <button
+            type="button"
+            onClick={() => setCurrentTab("overview")}
+            className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      );
+    }
+
     switch (currentTab) {
       case "overview":
         return <DashboardPage onNavigate={setCurrentTab} />;
       case "pos":
         return <POSPage />;
       case "products":
-        return <ProductsPage />;
+        return <ProductsPage initialTab="CATALOGUE" />;
+      case "categories":
+        return <ProductsPage initialTab="CATEGORIES" />;
       case "inventory":
         return <InventoryPage />;
       case "purchases":
@@ -175,9 +272,13 @@ const MainLayout: React.FC = () => {
       <div className="flex-1 lg:pl-[17.5rem] flex flex-col min-w-0 z-10 relative pr-0 sm:pr-4 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:pb-6">
         <Header onToggleMobileMenu={() => setMobileMenuOpen(true)} onNavigate={setCurrentTab} />
         <main className="flex-1 p-2.5 sm:p-5 lg:p-6 max-w-7xl mx-auto w-full">
-          <div key={currentTab} className="animate-liquid-enter">
-            {renderContent()}
-          </div>
+          <AppErrorBoundary resetKey={currentTab}>
+            <Suspense fallback={<PageLoaderFallback />}>
+              <div key={currentTab} className="animate-liquid-enter">
+                {renderContent()}
+              </div>
+            </Suspense>
+          </AppErrorBoundary>
         </main>
       </div>
 
@@ -255,14 +356,16 @@ const MainLayout: React.FC = () => {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <LanguageProvider>
-        <AuthProvider>
-          <OfflineSyncProvider>
-            <MainLayout />
-          </OfflineSyncProvider>
-        </AuthProvider>
-      </LanguageProvider>
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <OfflineSyncProvider>
+              <MainLayout />
+            </OfflineSyncProvider>
+          </AuthProvider>
+        </LanguageProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }

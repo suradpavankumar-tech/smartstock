@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime
 from app.models.reconciliation import ReconciliationStatusEnum
@@ -7,8 +7,10 @@ class ReconciliationSessionCreate(BaseModel):
     notes: Optional[str] = None
 
 class ReconciliationItemInput(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     product_id: int
-    counted_quantity: float = Field(..., ge=0)
+    counted_quantity: float = Field(..., ge=0, allow_inf_nan=False)
     reason_code: Optional[str] = "COUNT_UPDATE"  # THEFT, DAMAGE, EXPIRED, MISPLACED, COUNT_UPDATE
     notes: Optional[str] = None
 

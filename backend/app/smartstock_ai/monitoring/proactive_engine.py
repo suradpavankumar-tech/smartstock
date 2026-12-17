@@ -2,11 +2,13 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
+from fastapi import HTTPException, status
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
 from app.dependencies import TenantContext, record_audit_log
 from app.models.ai import AIAlert, AIWorkflow, utc_now
+from app.models.business import RoleEnum
 from app.models.inventory import MovementTypeEnum, StockMovement
 from app.models.invoice import Invoice, InvoiceStatusEnum
 from app.models.product import Product, ProductBatch
@@ -494,13 +496,32 @@ def create_ai_workflow(
 
 
 def execute_workflow(db: Session, ctx: TenantContext, wf: AIWorkflow) -> Dict[str, Any]:
-    """Executes an AIWorkflow rule against real shop data — creates AIApprovals for any mutations."""
+    """Executes an active AIWorkflow rule against real shop data — enforcing conditions and approval gates."""
+    if not wf.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Workflow '{wf.name}' is paused/inactive.",
+        )
+
+    condition = json.loads(wf.condition_json or "{}")
     action = json.loads(wf.action_json or "{}")
     action_type = action.get("action_type", "PROACTIVE_SCAN_ALERTS")
     created_approvals: List[int] = []
 
     if action_type == "CREATE_PURCHASE_ORDER":
+        if not wf.requires_approval and ctx.membership.role != RoleEnum.OWNER:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Autonomous PO workflow execution without approval requires OWNER role.",
+            )
         reorders = [r for r in calculate_reorder_recommendations(db, ctx.business.id, all_items=True) if r.needs_reorder]
+        if condition.get("check") == "stockout_risk_days" and condition.get("max_days") is not None:
+            max_days = float(condition["max_days"])
+            reorders = [
+                r
+                for r in reorders
+                if r.stockout_risk_days is None or r.stockout_risk_days <= max_days or r.current_stock <= 0
+            ]
         by_sup: Dict[int, List[Dict[str, Any]]] = {}
         for r in reorders:
             if not r.supplier_id:
@@ -523,7 +544,7 @@ def execute_workflow(db: Session, ctx: TenantContext, wf: AIWorkflow) -> Dict[st
         summary = (
             f"Prepared {len(created_approvals)} Purchase Order approval draft(s) covering {len(reorders)} low-stock SKU(s)."
             if created_approvals
-            else "Evaluated reorder status: no supplier-linked SKU currently requires replenishment."
+            else "Evaluated reorder status: no supplier-linked SKU matched the workflow condition."
         )
     elif action_type == "DAILY_BRIEFING":
         briefing = build_daily_briefing(db, ctx)

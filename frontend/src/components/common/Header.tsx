@@ -7,6 +7,8 @@ import {
 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
+import { useOfflineSync } from "../../context/OfflineSyncContext";
 import { SoundboxWidget } from "./SoundboxWidget";
 import { NavItemKey } from "./Sidebar";
 import { api } from "../../services/api";
@@ -30,7 +32,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }) => {
   const { language, setLanguage, t, kannadaNumerals, setKannadaNumerals } = useLanguage();
   const { currentBusiness, businesses, switchBusiness } = useAuth();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const { theme, toggleTheme } = useTheme();
+  const { isOnline, pendingCount, isSyncing, triggerSync: runOfflineSync } = useOfflineSync();
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
 
@@ -55,16 +58,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
   const [isRefreshingNotifications, setIsRefreshingNotifications] = useState(false);
   const notificationMenuRef = useRef<HTMLDivElement>(null);
 
-  // Mock online status & pending sync items
-  const isOnline = navigator.onLine;
-  const [pendingCount, setPendingCount] = useState(0);
-  const [isSyncing, setIsSyncing] = useState(false);
-
-  useEffect(() => {
-    // Check local storage for offline queue
-    const queue = JSON.parse(localStorage.getItem("smartstock_offline_queue") || "[]");
-    setPendingCount(queue.length);
-  }, []);
+  // Sync status now comes directly from OfflineSyncContext (useOfflineSync)
 
   // Fetch real store alerts from backend
   const fetchNotifications = async () => {
@@ -119,9 +113,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
       try {
         const customers = await api.getCustomers();
         if (Array.isArray(customers)) {
-          const owingCustomers = customers.filter((c: any) => (c.current_balance || 0) > 0);
+          const owingCustomers = customers.filter((c) => (c.outstanding_balance || 0) > 0);
           if (owingCustomers.length > 0) {
-            const totalKhata = owingCustomers.reduce((acc: number, c: any) => acc + (c.current_balance || 0), 0);
+            const totalKhata = owingCustomers.reduce((acc: number, c) => acc + (c.outstanding_balance || 0), 0);
             list.push({
               id: "khata-dues-summary",
               category: "khata",
@@ -137,12 +131,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
       } catch (_) {}
 
       // 4. Offline Queue Sync status
-      const queue = JSON.parse(localStorage.getItem("smartstock_offline_queue") || "[]");
-      if (queue.length > 0) {
+      if (pendingCount > 0) {
         list.push({
           id: "offline-queue-alert",
           category: "sync",
-          title: `${queue.length} Offline Bills Queued`,
+          title: `${pendingCount} Offline Bills Queued`,
           description: "Local transactions recorded in offline mode are waiting to sync to the server.",
           severity: "warning",
           timestamp: "Pending Sync",
@@ -176,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 60000);
     return () => clearInterval(interval);
-  }, [currentBusiness?.id]);
+  }, [currentBusiness?.id, pendingCount]);
 
   const markAllAsRead = () => {
     const allIds = notifications.map((n) => n.id);
@@ -240,22 +233,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
   });
 
   const triggerSync = async () => {
-    setIsSyncing(true);
-    setTimeout(() => {
-      setPendingCount(0);
-      setIsSyncing(false);
-      fetchNotifications();
-    }, 1200);
-  };
-
-  const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
-    if (nextTheme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    await runOfflineSync();
+    await fetchNotifications();
   };
 
   // Close dropdowns on outside click or Escape

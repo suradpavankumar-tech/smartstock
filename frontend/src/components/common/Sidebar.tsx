@@ -1,8 +1,9 @@
 import React from "react";
 import {
-  LayoutDashboard, ShoppingCart, Package, ClipboardList,
+  LayoutDashboard, ShoppingCart, Package, Layers, ClipboardList,
   Truck, Users, Receipt, BookOpen, Wallet, BarChart3,
-  AlertCircle, Bot, UserCheck, Shield, Settings, LogOut
+  TrendingUp, Clock, CheckSquare, Sliders, ShieldAlert,
+  AlertCircle, Bot, UserCheck, Shield, RefreshCw, Settings, LogOut
 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { useAuth } from "../../context/AuthContext";
@@ -55,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { key: "overview" as NavItemKey, label: t("navOverview"), icon: LayoutDashboard, roles: ["OWNER", "MANAGER", "CASHIER"] },
         { key: "pos" as NavItemKey, label: t("navPOS"), icon: ShoppingCart, roles: ["OWNER", "MANAGER", "CASHIER"], badge: "F2" },
         { key: "products" as NavItemKey, label: t("navProducts"), icon: Package, roles: ["OWNER", "MANAGER", "CASHIER"] },
+        { key: "categories" as NavItemKey, label: t("navCategories") || "Categories", icon: Layers, roles: ["OWNER", "MANAGER", "CASHIER"] },
         { key: "inventory" as NavItemKey, label: t("navInventory"), icon: ClipboardList, roles: ["OWNER", "MANAGER"] },
         { key: "sales" as NavItemKey, label: t("navSales"), icon: Receipt, roles: ["OWNER", "MANAGER", "CASHIER"] },
         { key: "customers" as NavItemKey, label: t("navCustomers"), icon: BookOpen, roles: ["OWNER", "MANAGER", "CASHIER"] },
@@ -72,13 +74,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: "Intelligence & Decisions",
       items: [
         { key: "analytics" as NavItemKey, label: t("navAnalytics"), icon: BarChart3, roles: ["OWNER", "MANAGER"] },
+        { key: "forecasting" as NavItemKey, label: t("navForecasting") || "Demand Forecast", icon: TrendingUp, roles: ["OWNER", "MANAGER"] },
         { key: "reorder" as NavItemKey, label: t("navReorder"), icon: AlertCircle, roles: ["OWNER", "MANAGER"] },
+        { key: "stock-ageing" as NavItemKey, label: t("navStockAgeing") || "Stock Ageing", icon: Clock, roles: ["OWNER", "MANAGER"] },
+        { key: "reconciliation" as NavItemKey, label: t("navReconciliation") || "Stock Audit", icon: CheckSquare, roles: ["OWNER", "MANAGER"] },
+        { key: "simulator" as NavItemKey, label: t("navSimulator") || "Price Simulator", icon: Sliders, roles: ["OWNER", "MANAGER"] },
+        { key: "anomalies" as NavItemKey, label: t("navAnomalies") || "Risk & Anomalies", icon: ShieldAlert, roles: ["OWNER", "MANAGER"] },
         { key: "agent" as NavItemKey, label: t("navAgent"), icon: Bot, roles: ["OWNER", "MANAGER", "CASHIER"], badge: "AI" },
       ],
     },
     {
       title: "Administration",
       items: [
+        { key: "sync" as NavItemKey, label: t("navSync") || "Offline Sync", icon: RefreshCw, roles: ["OWNER", "MANAGER", "CASHIER"] },
         { key: "settings" as NavItemKey, label: t("navSettings"), icon: Settings, roles: ["OWNER"] },
         { key: "staff" as NavItemKey, label: t("navStaff"), icon: UserCheck, roles: ["OWNER"] },
         { key: "audit" as NavItemKey, label: t("navAudit"), icon: Shield, roles: ["OWNER", "MANAGER"] },

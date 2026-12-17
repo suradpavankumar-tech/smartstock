@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, Any
 from datetime import datetime, date
 from app.models.expense import ExpenseCategoryEnum
@@ -50,9 +50,11 @@ def normalize_category(v: Any) -> ExpenseCategoryEnum:
     return ExpenseCategoryEnum.OTHER
 
 class ExpenseCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     category: ExpenseCategoryEnum = ExpenseCategoryEnum.OTHER
     title: str = Field(..., min_length=2)
-    amount: float = Field(..., gt=0)
+    amount: float = Field(..., gt=0, allow_inf_nan=False)
     payment_method: str = "CASH"
     expense_date: date = Field(default_factory=date.today)
     notes: Optional[str] = None
@@ -63,9 +65,11 @@ class ExpenseCreate(BaseModel):
         return normalize_category(v)
 
 class ExpenseUpdate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     category: Optional[ExpenseCategoryEnum] = None
     title: Optional[str] = None
-    amount: Optional[float] = None
+    amount: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     payment_method: Optional[str] = None
     expense_date: Optional[date] = None
     notes: Optional[str] = None

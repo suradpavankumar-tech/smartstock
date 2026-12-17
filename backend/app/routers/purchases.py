@@ -94,7 +94,7 @@ def list_orders(
     supplier_id: Optional[int] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     query = db.query(PurchaseOrder).filter(PurchaseOrder.business_id == ctx.business.id)
@@ -109,7 +109,7 @@ def list_orders(
 @router.get("/orders/{po_id}", response_model=POOut)
 def get_order_detail(
     po_id: int,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     po = db.query(PurchaseOrder).filter(

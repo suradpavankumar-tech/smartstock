@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime, date
 
@@ -27,9 +27,11 @@ class CategoryOut(BaseModel):
         from_attributes = True
 
 class ProductBatchCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     batch_number: str
-    quantity: float
-    purchase_cost: float
+    quantity: float = Field(..., ge=0, allow_inf_nan=False)
+    purchase_cost: float = Field(..., ge=0, allow_inf_nan=False)
     expiry_date: Optional[date] = None
     received_date: date = Field(default_factory=date.today)
 
@@ -49,6 +51,8 @@ class ProductBatchOut(BaseModel):
         from_attributes = True
 
 class ProductCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     name: str = Field(..., min_length=1)
     description: Optional[str] = None
     sku: Optional[str] = None
@@ -56,16 +60,18 @@ class ProductCreate(BaseModel):
     category_id: Optional[int] = None
     supplier_id: Optional[int] = None
     unit: str = "piece"
-    purchase_cost: float = Field(0.0, ge=0)
-    selling_price: float = Field(..., ge=0)
-    tax_rate_percent: float = Field(0.0, ge=0, le=100)
-    initial_stock: float = Field(0.0, ge=0)
-    reorder_threshold: float = Field(10.0, ge=0)
-    min_order_qty: float = Field(5.0, ge=1)
+    purchase_cost: float = Field(0.0, ge=0, allow_inf_nan=False)
+    selling_price: float = Field(..., ge=0, allow_inf_nan=False)
+    tax_rate_percent: float = Field(0.0, ge=0, le=100, allow_inf_nan=False)
+    initial_stock: float = Field(0.0, ge=0, allow_inf_nan=False)
+    reorder_threshold: float = Field(10.0, ge=0, allow_inf_nan=False)
+    min_order_qty: float = Field(5.0, ge=1, allow_inf_nan=False)
     batch_number: Optional[str] = None
     expiry_date: Optional[date] = None
 
 class ProductUpdate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     name: Optional[str] = None
     description: Optional[str] = None
     sku: Optional[str] = None
@@ -73,11 +79,11 @@ class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
     supplier_id: Optional[int] = None
     unit: Optional[str] = None
-    purchase_cost: Optional[float] = None
-    selling_price: Optional[float] = None
-    tax_rate_percent: Optional[float] = None
-    reorder_threshold: Optional[float] = None
-    min_order_qty: Optional[float] = None
+    purchase_cost: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    selling_price: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    tax_rate_percent: Optional[float] = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    reorder_threshold: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    min_order_qty: Optional[float] = Field(default=None, ge=1, allow_inf_nan=False)
     is_archived: Optional[bool] = None
 
 class ProductOut(BaseModel):
@@ -110,6 +116,8 @@ class ProductOut(BaseModel):
         from_attributes = True
 
 class ProductImportRow(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     name: str
     sku: Optional[str] = None
     barcode: Optional[str] = None

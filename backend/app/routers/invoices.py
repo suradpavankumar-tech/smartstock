@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from typing import List, Optional
-from datetime import datetime, date
+from datetime import datetime, date, time, timezone
 
 from app.database import get_db
 from app.models.invoice import Invoice, InvoiceItem, SalesReturn, SalesReturnItem, InvoiceStatusEnum
@@ -45,6 +45,8 @@ def create_invoice(
 def list_invoices(
     search: Optional[str] = None,
     status_filter: Optional[InvoiceStatusEnum] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     ctx: TenantContext = Depends(get_tenant_context),
@@ -61,6 +63,42 @@ def list_invoices(
         )
     if status_filter:
         query = query.filter(Invoice.status == status_filter)
+    if date_from:
+        try:
+            raw_from = date_from.strip()
+            if len(raw_from) <= 10:
+                dt_from = datetime.combine(date.fromisoformat(raw_from), time.min)
+            else:
+                parsed_from = datetime.fromisoformat(raw_from.replace("Z", "+00:00"))
+                dt_from = (
+                    parsed_from.astimezone(timezone.utc).replace(tzinfo=None)
+                    if parsed_from.tzinfo
+                    else parsed_from
+                )
+            query = query.filter(Invoice.created_at >= dt_from)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid date_from format; expected YYYY-MM-DD or ISO-8601 datetime",
+            )
+    if date_to:
+        try:
+            raw_to = date_to.strip()
+            if len(raw_to) <= 10:
+                dt_to = datetime.combine(date.fromisoformat(raw_to), time.max)
+            else:
+                parsed_to = datetime.fromisoformat(raw_to.replace("Z", "+00:00"))
+                dt_to = (
+                    parsed_to.astimezone(timezone.utc).replace(tzinfo=None)
+                    if parsed_to.tzinfo
+                    else parsed_to
+                )
+            query = query.filter(Invoice.created_at <= dt_to)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid date_to format; expected YYYY-MM-DD or ISO-8601 datetime",
+            )
 
     invoices = query.order_by(desc(Invoice.created_at)).offset(skip).limit(limit).all()
 

@@ -21,7 +21,7 @@ from app.models.ai import (
     AIWorkflow,
     utc_now,
 )
-from app.models.business import Business, BusinessMembership
+from app.models.business import Business, BusinessMembership, RoleEnum
 from app.models.customer import Customer
 from app.models.product import Product
 from app.models.purchase import Supplier
@@ -1132,102 +1132,131 @@ def run_ai_ultra_turn(
         )
 
     elif intent == "MANAGE_APPROVALS":
-        q_ap = db.query(AIApproval).filter(AIApproval.business_id == bid).order_by(desc(AIApproval.created_at))
-        pending_rows = [r for r in q_ap.limit(20).all() if r.status == "PENDING"]
-        display_rows = pending_rows[:6] if pending_rows else q_ap.limit(3).all()
-        approval_ids = [r.id for r in display_rows]
-        verified_dict["pending_approvals_count"] = len(pending_rows)
-        verified_dict["approvals"] = [approval_to_out(r).model_dump() for r in display_rows]
-        trace.add_agent("ReportingAgent", f"Loaded {len(pending_rows)} pending approval draft(s) inline for review.")
-
-        brief_note = ""
-        if any(w in normalized_q.lower() for w in ["briefing", "alert", "summary", "ವರದಿ", "ಎಚ್ಚರಿಕೆ", "रिपोर्ट"]):
-            ok_b, brief = trace.run_tool("ReportingAgent", "daily_briefing", "Check Alerts & Briefing", role, lambda: build_daily_briefing(db, ctx))
-            if ok_b and brief:
-                verified_dict["briefing"] = brief.model_dump()
-                if eff_lang == "kn":
-                    brief_note = (
-                        f"\n\n**ಇಂದಿನ ವ್ಯಾಪಾರ ಮತ್ತು ಎಚ್ಚರಿಕೆ ಸಾರಾಂಶ ({len(brief.top_risks)} ಸಕ್ರಿಯ):** "
-                        f"ಇಂದಿನ ಮಾರಾಟ **{brief.kpis[0].value if brief.kpis else '₹0.00'}** · "
-                        f"ಈ ತಿಂಗಳ ಲಾಭ **{brief.kpis[1].value if len(brief.kpis) > 1 else '₹0.00'}**"
-                    )
-                    if brief.top_risks:
-                        brief_note += "\n" + "\n".join(f"- **{translate_text(a.title, 'kn')}**" for a in brief.top_risks[:3])
-                else:
-                    brief_note = (
-                        f"\n\n**Today's Store Pulse ({len(brief.top_risks)} active alert(s)):** "
-                        f"Today's sales **{brief.kpis[0].value if brief.kpis else '₹0.00'}**, "
-                        f"MTD profit **{brief.kpis[1].value if len(brief.kpis) > 1 else '₹0.00'}**."
-                    )
-                    if brief.top_risks:
-                        brief_note += "\n" + "\n".join(f"- **{a.title}** ({a.severity})" for a in brief.top_risks[:3])
-
-        if pending_rows:
-            reply_md = _L(
-                eff_lang,
-                f"You have **{len(pending_rows)} pending approval draft(s)** waiting for review below. Click **Approve & Execute** to apply changes or **Reject** to cancel:{brief_note}",
-                f"ಪರಿಶೀಲನೆಗೆ **{len(pending_rows)} ಬಾಕಿ ಇರುವ ಅನುಮೋದನೆ ಡ್ರಾಫ್ಟ್(ಗಳು)** ಇವೆ. ಕೆಳಗಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ **ಅನುಮೋದಿಸಿ ಮತ್ತು ಕಾರ್ಯಗತಗೊಳಿಸಿ** ಅಥವಾ **ತಿರಸ್ಕರಿಸಿ** ಒತ್ತಿ:{brief_note}",
-                f"नीचे **{len(pending_rows)} बकाया मंज़ूरी ड्राफ्ट** समीक्षा के लिए तैयार हैं। बदलाव लागू करने के लिए **मंज़ूर करें** दबाएँ:{brief_note}",
+        if role not in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value):
+            trace.record_tool_result(
+                agent_name="ReportingAgent",
+                tool_name="MANAGE_APPROVALS",
+                label="Review Approval Drafts",
+                status="DENIED",
+                ms=1,
+                summary=f"Role '{role}' denied",
             )
-        elif display_rows:
-            reply_md = _L(
-                eff_lang,
-                f"All drafts have been reviewed — zero pending approvals right now. Here are your most recent completed/rejected drafts:{brief_note}",
-                f"ಸದ್ಯ ಯಾವುದೇ ಅನುಮೋದನೆ ಬಾಕಿ ಇಲ್ಲ. ನಿಮ್ಮ ಇತ್ತೀಚಿನ ಡ್ರಾಫ್ಟ್ ದಾಖಲೆಗಳು ಕೆಳಗಿವೆ:{brief_note}",
-                f"अभी कोई ड्राफ्ट लंबित नहीं है। आपके हालिया ड्राफ्ट नीचे हैं:{brief_note}",
-            )
+            verified_dict["rbac_restricted"] = True
+            reply_md = localize_restriction_notice(eff_lang, role, "Reviewing Approval Drafts")
         else:
-            reply_md = _L(
-                eff_lang,
-                f"No approval drafts exist yet. Ask me to prepare a Purchase Order draft, stock adjustment, or expense entry anytime.{brief_note}",
-                f"ಇನ್ನೂ ಯಾವುದೇ ಅನುಮೋದನೆ ಡ್ರಾಫ್ಟ್‌ಗಳಿಲ್ಲ. ಖರೀದಿ ಆರ್ಡರ್ ಡ್ರಾಫ್ಟ್ ಅಥವಾ ಸ್ಟಾಕ್ ತಿದ್ದುಪಡಿ ಕೇಳಿದಾಗ ಅವು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.{brief_note}",
-                f"अभी कोई मंज़ूरी ड्राफ्ट नहीं है। जब आप Purchase Order ड्राफ्ट या स्टॉक सुधार कहेंगे तो वह यहाँ दिखेगा।{brief_note}",
-            )
-            actions = [AIActionShortcut(label=_L(eff_lang, "Prepare Low-Stock PO Draft", "ಕಡಿಮೆ ಸ್ಟಾಕ್ PO ಡ್ರಾಫ್ಟ್ ಮಾಡಿ", "कम स्टॉक PO ड्राफ्ट बनाएँ"), prompt="Prepare a purchase draft for low stock products")]
-        follow_ups = [
-            _L(eff_lang, "Check low stock & prepare PO draft", "ಕಡಿಮೆ ಸ್ಟಾಕ್ ನೋಡಿ PO ಡ್ರಾಫ್ಟ್ ಮಾಡಿ", "कम स्टॉक चेक करके PO ड्राफ्ट बनाओ"),
-            _L(eff_lang, "Show today's store alerts & briefing", "ಇಂದಿನ ಎಚ್ಚರಿಕೆ ಮತ್ತು ವರದಿ ತೋರಿಸಿ", "आज की रिपोर्ट और अलर्ट दिखाओ"),
-        ]
+            q_ap = db.query(AIApproval).filter(AIApproval.business_id == bid).order_by(desc(AIApproval.created_at))
+            pending_rows = [r for r in q_ap.limit(20).all() if r.status == "PENDING"]
+            display_rows = pending_rows[:6] if pending_rows else q_ap.limit(3).all()
+            approval_ids = [r.id for r in display_rows]
+            verified_dict["pending_approvals_count"] = len(pending_rows)
+            verified_dict["approvals"] = [approval_to_out(r).model_dump() for r in display_rows]
+            trace.add_agent("ReportingAgent", f"Loaded {len(pending_rows)} pending approval draft(s) inline for review.")
+
+            brief_note = ""
+            if any(w in normalized_q.lower() for w in ["briefing", "alert", "summary", "ವರದಿ", "ಎಚ್ಚರಿಕೆ", "रिपोर्ट"]):
+                ok_b, brief = trace.run_tool("ReportingAgent", "daily_briefing", "Check Alerts & Briefing", role, lambda: build_daily_briefing(db, ctx))
+                if ok_b and brief:
+                    verified_dict["briefing"] = brief.model_dump()
+                    if eff_lang == "kn":
+                        brief_note = (
+                            f"\n\n**ಇಂದಿನ ವ್ಯಾಪಾರ ಮತ್ತು ಎಚ್ಚರಿಕೆ ಸಾರಾಂಶ ({len(brief.top_risks)} ಸಕ್ರಿಯ):** "
+                            f"ಇಂದಿನ ಮಾರಾಟ **{brief.kpis[0].value if brief.kpis else '₹0.00'}** · "
+                            f"ಈ ತಿಂಗಳ ಲಾಭ **{brief.kpis[1].value if len(brief.kpis) > 1 else '₹0.00'}**"
+                        )
+                        if brief.top_risks:
+                            brief_note += "\n" + "\n".join(f"- **{translate_text(a.title, 'kn')}**" for a in brief.top_risks[:3])
+                    else:
+                        brief_note = (
+                            f"\n\n**Today's Store Pulse ({len(brief.top_risks)} active alert(s)):** "
+                            f"Today's sales **{brief.kpis[0].value if brief.kpis else '₹0.00'}**, "
+                            f"MTD profit **{brief.kpis[1].value if len(brief.kpis) > 1 else '₹0.00'}**."
+                        )
+                        if brief.top_risks:
+                            brief_note += "\n" + "\n".join(f"- **{a.title}** ({a.severity})" for a in brief.top_risks[:3])
+
+            if pending_rows:
+                reply_md = _L(
+                    eff_lang,
+                    f"You have **{len(pending_rows)} pending approval draft(s)** waiting for review below. Click **Approve & Execute** to apply changes or **Reject** to cancel:{brief_note}",
+                    f"ಪರಿಶೀಲನೆಗೆ **{len(pending_rows)} ಬಾಕಿ ಇರುವ ಅನುಮೋದನೆ ಡ್ರಾಫ್ಟ್(ಗಳು)** ಇವೆ. ಕೆಳಗಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ **ಅನುಮೋದಿಸಿ ಮತ್ತು ಕಾರ್ಯಗತಗೊಳಿಸಿ** ಅಥವಾ **ತಿರಸ್ಕರಿಸಿ** ಒತ್ತಿ:{brief_note}",
+                    f"नीचे **{len(pending_rows)} बकाया मंज़ूरी ड्राफ्ट** समीक्षा के लिए तैयार हैं। बदलाव लागू करने के लिए **मंज़ूर करें** दबाएँ:{brief_note}",
+                )
+            elif display_rows:
+                reply_md = _L(
+                    eff_lang,
+                    f"All drafts have been reviewed — zero pending approvals right now. Here are your most recent completed/rejected drafts:{brief_note}",
+                    f"ಸದ್ಯ ಯಾವುದೇ ಅನುಮೋದನೆ ಬಾಕಿ ಇಲ್ಲ. ನಿಮ್ಮ ಇತ್ತೀಚಿನ ಡ್ರಾಫ್ಟ್ ದಾಖಲೆಗಳು ಕೆಳಗಿವೆ:{brief_note}",
+                    f"अभी कोई ड्राफ्ट लंबित नहीं है। आपके हालिया ड्राफ्ट नीचे हैं:{brief_note}",
+                )
+            else:
+                reply_md = _L(
+                    eff_lang,
+                    f"No approval drafts exist yet. Ask me to prepare a Purchase Order draft, stock adjustment, or expense entry anytime.{brief_note}",
+                    f"ಇನ್ನೂ ಯಾವುದೇ ಅನುಮೋದನೆ ಡ್ರಾಫ್ಟ್‌ಗಳಿಲ್ಲ. ಖರೀದಿ ಆರ್ಡರ್ ಡ್ರಾಫ್ಟ್ ಅಥವಾ ಸ್ಟಾಕ್ ತಿದ್ದುಪಡಿ ಕೇಳಿದಾಗ ಅವು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.{brief_note}",
+                    f"अभी कोई मंज़ूरी ड्राफ्ट नहीं है। जब आप Purchase Order ड्राफ्ट या स्टॉक सुधार कहेंगे तो वह यहाँ दिखेगा।{brief_note}",
+                )
+                actions = [AIActionShortcut(label=_L(eff_lang, "Prepare Low-Stock PO Draft", "ಕಡಿಮೆ ಸ್ಟಾಕ್ PO ಡ್ರಾಫ್ಟ್ ಮಾಡಿ", "कम स्टॉक PO ड्राफ्ट बनाएँ"), prompt="Prepare a purchase draft for low stock products")]
+            follow_ups = [
+                _L(eff_lang, "Check low stock & prepare PO draft", "ಕಡಿಮೆ ಸ್ಟಾಕ್ ನೋಡಿ PO ಡ್ರಾಫ್ಟ್ ಮಾಡಿ", "कम स्टॉक चेक करके PO ड्राफ्ट बनाओ"),
+                _L(eff_lang, "Show today's store alerts & briefing", "ಇಂದಿನ ಎಚ್ಚರಿಕೆ ಮತ್ತು ವರದಿ ತೋರಿಸಿ", "आज की रिपोर्ट और अलर्ट दिखाओ"),
+            ]
 
     elif intent == "MANAGE_MEMORIES":
-        trace.add_agent("ReportingAgent", f"Loaded {len(memories)} saved workspace rule(s).")
-        if memories:
-            lines = "\n".join(f"- **{m.memory_key}** (`{m.category}`): {m.memory_value}" for m in memories[:15])
-            reply_md = _L(
-                eff_lang,
-                f"Here are your **{len(memories)}** saved store rules for **{ctx.business.name}**:\n\n{lines}\n\nTo add a new rule, just say *\"Remember that ...\"*.",
-                f"**{ctx.business.name}** ಅಂಗಡಿಯಲ್ಲಿ ಉಳಿಸಲಾದ **{len(memories)}** ನಿಯಮಗಳು:\n\n{lines}\n\nಹೊಸ ನಿಯಮ ಸೇರಿಸಲು *\"ಇದನ್ನು ನೆನಪಿಟ್ಟುಕೊ...\"* ಎಂದು ಬರೆಯಿರಿ.",
-                f"**{ctx.business.name}** के लिए सेव किए गए **{len(memories)}** नियम:\n\n{lines}",
+        if role not in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value):
+            trace.record_tool_result(
+                agent_name="ReportingAgent",
+                tool_name="MANAGE_MEMORIES",
+                label="Inspect Workspace Memory Rules",
+                status="DENIED",
+                ms=1,
+                summary=f"Role '{role}' denied",
             )
+            verified_dict["rbac_restricted"] = True
+            reply_md = localize_restriction_notice(eff_lang, role, "Store Memory Rules")
         else:
-            reply_md = _L(
-                eff_lang,
-                "No store preferences saved yet. Tell me something like *\"Remember that I keep 7 days extra stock for dairy\"*.",
-                "ಇನ್ನೂ ಯಾವುದೇ ಅಂಗಡಿ ನಿಯಮಗಳನ್ನು ಉಳಿಸಲಾಗಿಲ್ಲ. ಉದಾಹರಣೆಗೆ *\"ಹಾಲಿನ ಉತ್ಪನ್ನಗಳಿಗೆ 7 ದಿನಗಳ ಹೆಚ್ಚುವರಿ ಸ್ಟಾಕ್ ಇಡಬೇಕು ಎಂದು ನೆನಪಿಟ್ಟುಕೊ\"* ಎಂದು ಹೇಳಿ.",
-                "अभी कोई स्टोर नियम सेव नहीं है। आप *\"याद रखो कि दूध का 7 दिन का अतिरिक्त स्टॉक रखना है\"* लिख सकते हैं।",
-            )
+            trace.add_agent("ReportingAgent", f"Loaded {len(memories)} saved workspace rule(s).")
+            if memories:
+                lines = "\n".join(f"- **{m.memory_key}** (`{m.category}`): {m.memory_value}" for m in memories[:15])
+                reply_md = _L(
+                    eff_lang,
+                    f"Here are your **{len(memories)}** saved store rules for **{ctx.business.name}**:\n\n{lines}\n\nTo add a new rule, just say *\"Remember that ...\"*.",
+                    f"**{ctx.business.name}** ಅಂಗಡಿಯಲ್ಲಿ ಉಳಿಸಲಾದ **{len(memories)}** ನಿಯಮಗಳು:\n\n{lines}\n\nಹೊಸ ನಿಯಮ ಸೇರಿಸಲು *\"ಇದನ್ನು ನೆನಪಿಟ್ಟುಕೊ...\"* ಎಂದು ಬರೆಯಿರಿ.",
+                    f"**{ctx.business.name}** के लिए सेव किए गए **{len(memories)}** नियम:\n\n{lines}",
+                )
+            else:
+                reply_md = _L(
+                    eff_lang,
+                    "No store preferences saved yet. Tell me something like *\"Remember that I keep 7 days extra stock for dairy\"*.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ಅಂಗಡಿ ನಿಯಮಗಳನ್ನು ಉಳಿಸಲಾಗಿಲ್ಲ. ಉದಾಹರಣೆಗೆ *\"ಹಾಲಿನ ಉತ್ಪನ್ನಗಳಿಗೆ 7 ದಿನಗಳ ಹೆಚ್ಚುವರಿ ಸ್ಟಾಕ್ ಇಡಬೇಕು ಎಂದು ನೆನಪಿಟ್ಟುಕೊ\"* ಎಂದು ಹೇಳಿ.",
+                    "अभी कोई स्टोर नियम सेव नहीं है। आप *\"याद रखो कि दूध का 7 दिन का अतिरिक्त स्टॉक रखना है\"* लिख सकते हैं।",
+                )
 
     elif intent == "MANAGE_DOCUMENTS":
-        docs = db.query(AIDocument).filter(AIDocument.business_id == bid).order_by(desc(AIDocument.created_at)).limit(10).all()
-        trace.add_agent("DocumentIntelligenceAgent", f"Listed {len(docs)} uploaded document(s).")
-        if docs:
-            doc_lines = "\n".join(
-                f"- `{d.filename}` ({d.document_type}) · {json.loads(d.extracted_json or '{}').get('items_count', 0)} items"
-                for d in docs
-            )
-            reply_md = _L(
-                eff_lang,
-                f"Here are your **{len(docs)}** recently uploaded store files:\n\n{doc_lines}\n\nSay *\"Analyze uploaded document\"* or attach a new file with **+** below.",
-                f"ಇತ್ತೀಚೆಗೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಲಾದ **{len(docs)}** ಫೈಲ್‌ಗಳು:\n\n{doc_lines}\n\nಹೊಸ ಬಿಲ್ ಅಥವಾ CSV/XLSX ಸೇರಿಸಲು ಕೆಳಗಿನ **+** ಬಟನ್ ಒತ್ತಿ.",
-                f"हाल ही में अपलोड की गई **{len(docs)}** फ़ाइलें:\n\n{doc_lines}",
-            )
+        if not is_tool_allowed(role, "document_analysis"):
+            trace.run_tool("DocumentIntelligenceAgent", "document_analysis", "List Uploaded Documents", role, lambda: None)
+            verified_dict["rbac_restricted"] = True
+            reply_md = localize_restriction_notice(eff_lang, role, "Store Documents & Supplier Bills")
         else:
-            reply_md = _L(
-                eff_lang,
-                "No documents uploaded yet. Click the **+** button in the search bar to attach a supplier bill, quote, CSV, XLSX, or photo.",
-                "ಇನ್ನೂ ಯಾವುದೇ ಬಿಲ್ ಅಥವಾ ಫೈಲ್ ಅಪ್‌ಲೋಡ್ ಆಗಿಲ್ಲ. ಸರ್ಚ್ ಬಾರ್‌ನಲ್ಲಿರುವ **+** ಬಟನ್ ಒತ್ತಿ ಫೈಲ್ ಸೇರಿಸಿ.",
-                "अभी कोई फ़ाइल अपलोड नहीं हुई है। सर्च बार में **+** बटन दबाकर बिल या CSV अपलोड करें।",
-            )
+            docs = db.query(AIDocument).filter(AIDocument.business_id == bid).order_by(desc(AIDocument.created_at)).limit(10).all()
+            trace.add_agent("DocumentIntelligenceAgent", f"Listed {len(docs)} uploaded document(s).")
+            if docs:
+                doc_lines = "\n".join(
+                    f"- `{d.filename}` ({d.document_type}) · {json.loads(d.extracted_json or '{}').get('items_count', 0)} items"
+                    for d in docs
+                )
+                reply_md = _L(
+                    eff_lang,
+                    f"Here are your **{len(docs)}** recently uploaded store files:\n\n{doc_lines}\n\nSay *\"Analyze uploaded document\"* or attach a new file with **+** below.",
+                    f"ಇತ್ತೀಚೆಗೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಲಾದ **{len(docs)}** ಫೈಲ್‌ಗಳು:\n\n{doc_lines}\n\nಹೊಸ ಬಿಲ್ ಅಥವಾ CSV/XLSX ಸೇರಿಸಲು ಕೆಳಗಿನ **+** ಬಟನ್ ಒತ್ತಿ.",
+                    f"हाल ही में अपलोड की गई **{len(docs)}** फ़ाइलें:\n\n{doc_lines}",
+                )
+            else:
+                reply_md = _L(
+                    eff_lang,
+                    "No documents uploaded yet. Click the **+** button in the search bar to attach a supplier bill, quote, CSV, XLSX, or photo.",
+                    "ಇನ್ನೂ ಯಾವುದೇ ಬಿಲ್ ಅಥವಾ ಫೈಲ್ ಅಪ್‌ಲೋಡ್ ಆಗಿಲ್ಲ. ಸರ್ಚ್ ಬಾರ್‌ನಲ್ಲಿರುವ **+** ಬಟನ್ ಒತ್ತಿ ಫೈಲ್ ಸೇರಿಸಿ.",
+                    "अभी कोई फ़ाइल अपलोड नहीं हुई है। सर्च बार में **+** बटन दबाकर बिल या CSV अपलोड करें।",
+                )
 
     elif intent == "MANAGE_WORKFLOWS":
         wfs = db.query(AIWorkflow).filter(AIWorkflow.business_id == bid).order_by(desc(AIWorkflow.created_at)).all()
@@ -1241,7 +1270,7 @@ def run_ai_ultra_turn(
         ) and not any(k in low_q for k in ["show", "list", "view", "ತೋರಿಸಿ", "ಪಟ್ಟಿ", "दिखाओ"])
         wants_run = any(k in low_q for k in ["run ", "execute ", "trigger ", "ನಡೆಸಿ", "चलाओ"]) and wfs
         if wants_create:
-            if not is_tool_allowed(role, "ENABLE_WORKFLOW") and role != "MANAGER":
+            if not is_tool_allowed(role, "ENABLE_WORKFLOW"):
                 trace.run_tool("ReportingAgent", "ENABLE_WORKFLOW", "Create Automation Workflow", role, lambda: None, is_mutating=True)
                 verified_dict["rbac_restricted"] = True
                 reply_md = localize_restriction_notice(eff_lang, role, "Creating Automation Workflows")
@@ -1257,79 +1286,109 @@ def run_ai_ultra_turn(
                     f"नया ऑटोमेशन सेव हो गया: **{wf.name}**\n- नियम: *{wf.natural_language_rule}*",
                 )
         elif wants_run:
-            target_wf = next((w for w in wfs if w.is_active), wfs[0])
-            res_w = execute_workflow(db, ctx, target_wf)
-            trace.add_agent("ReportingAgent", f"Executed workflow '{target_wf.name}': {res_w['summary']}")
-            if res_w.get("created_approval_ids"):
-                approval_ids.extend(res_w["created_approval_ids"])
-            reply_md = _L(
-                eff_lang,
-                f"Ran automation **{target_wf.name}**: {res_w['summary']}",
-                f"**{target_wf.name}** ಆಟೋಮೇಷನ್ ಪೂರ್ಣಗೊಂಡಿದೆ: {translate_text(res_w['summary'], 'kn')}",
-                f"ऑटोमेशन **{target_wf.name}** चलाया गया: {translate_text(res_w['summary'], 'hi')}",
-            )
-        else:
-            trace.add_agent("ReportingAgent", f"Listed {len(wfs)} workflow automation(s).")
-            if wfs:
-                wf_lines = "\n".join(
-                    f"- **{w.name}** ({'ACTIVE' if w.is_active else 'PAUSED'}, runs: {w.run_count}): *{w.natural_language_rule}*"
-                    for w in wfs[:10]
-                )
-                reply_md = _L(
-                    eff_lang,
-                    f"Active & saved automations for **{ctx.business.name}**:\n\n{wf_lines}\n\nYou can say *\"Run workflow\"* or *\"Automate checking low stock every morning\"*.",
-                    f"**{ctx.business.name}** ಅಂಗಡಿಯ ಆಟೋಮೇಷನ್ ನಿಯಮಗಳು:\n\n{wf_lines}\n\nನೀವು *\"Run workflow\"* ಅಥವಾ *\"ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ ಕಡಿಮೆ ಸ್ಟಾಕ್ ಪರಿಶೀಲಿಸಲು ಆಟೋಮೇಷನ್ ಮಾಡಿ\"* ಎಂದು ಹೇಳಬಹುದು.",
-                    f"**{ctx.business.name}** के ऑटोमेशन नियम:\n\n{wf_lines}",
-                )
+            if not is_tool_allowed(role, "ENABLE_WORKFLOW"):
+                trace.run_tool("ReportingAgent", "ENABLE_WORKFLOW", "Execute Automation Workflow", role, lambda: None, is_mutating=True)
+                verified_dict["rbac_restricted"] = True
+                reply_md = localize_restriction_notice(eff_lang, role, "Running Automation Workflows")
             else:
+                target_wf = next((w for w in wfs if w.is_active), wfs[0])
+                res_w = execute_workflow(db, ctx, target_wf)
+                trace.add_agent("ReportingAgent", f"Executed workflow '{target_wf.name}': {res_w['summary']}")
+                if res_w.get("created_approval_ids"):
+                    approval_ids.extend(res_w["created_approval_ids"])
                 reply_md = _L(
                     eff_lang,
-                    "No scheduled automations yet. Just tell me in plain language — for example: *\"Automate checking low stock every morning and prepare a PO draft\"*.",
-                    "ಇನ್ನೂ ಯಾವುದೇ ಆಟೋಮೇಷನ್ ಇಲ್ಲ. ಉದಾಹರಣೆಗೆ: *\"ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ ಕಡಿಮೆ ಸ್ಟಾಕ್ ಪರಿಶೀಲಿಸಿ PO ಡ್ರಾಫ್ಟ್ ಮಾಡಲು ಆಟೋಮೇಷನ್ ಮಾಡಿ\"* ಎಂದು ಹೇಳಿ.",
-                    "अभी कोई ऑटोमेशन नहीं है। आप सीधे लिख सकते हैं: *\"हर सुबह कम स्टॉक चेक करके PO ड्राफ्ट बनाने का ऑटोमेशन बनाओ\"*।",
+                    f"Ran automation **{target_wf.name}**: {res_w['summary']}",
+                    f"**{target_wf.name}** ಆಟೋಮೇಷನ್ ಪೂರ್ಣಗೊಂಡಿದೆ: {translate_text(res_w['summary'], 'kn')}",
+                    f"ऑटोमेशन **{target_wf.name}** चलाया गया: {translate_text(res_w['summary'], 'hi')}",
                 )
+        else:
+            if role not in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value):
+                trace.record_tool_result(
+                    agent_name="ReportingAgent",
+                    tool_name="MANAGE_WORKFLOWS",
+                    label="List Automation Workflows",
+                    status="DENIED",
+                    ms=1,
+                    summary=f"Role '{role}' denied",
+                )
+                verified_dict["rbac_restricted"] = True
+                reply_md = localize_restriction_notice(eff_lang, role, "Automation Workflows")
+            else:
+                trace.add_agent("ReportingAgent", f"Listed {len(wfs)} workflow automation(s).")
+                if wfs:
+                    wf_lines = "\n".join(
+                        f"- **{w.name}** ({'ACTIVE' if w.is_active else 'PAUSED'}, runs: {w.run_count}): *{w.natural_language_rule}*"
+                        for w in wfs[:10]
+                    )
+                    reply_md = _L(
+                        eff_lang,
+                        f"Active & saved automations for **{ctx.business.name}**:\n\n{wf_lines}\n\nYou can say *\"Run workflow\"* or *\"Automate checking low stock every morning\"*.",
+                        f"**{ctx.business.name}** ಅಂಗಡಿಯ ಆಟೋಮೇಷನ್ ನಿಯಮಗಳು:\n\n{wf_lines}\n\nನೀವು *\"Run workflow\"* ಅಥವಾ *\"ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ ಕಡಿಮೆ ಸ್ಟಾಕ್ ಪರಿಶೀಲಿಸಲು ಆಟೋಮೇಷನ್ ಮಾಡಿ\"* ಎಂದು ಹೇಳಬಹುದು.",
+                        f"**{ctx.business.name}** के ऑटोमेशन नियम:\n\n{wf_lines}",
+                    )
+                else:
+                    reply_md = _L(
+                        eff_lang,
+                        "No scheduled automations yet. Just tell me in plain language — for example: *\"Automate checking low stock every morning and prepare a PO draft\"*.",
+                        "ಇನ್ನೂ ಯಾವುದೇ ಆಟೋಮೇಷನ್ ಇಲ್ಲ. ಉದಾಹರಣೆಗೆ: *\"ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ ಕಡಿಮೆ ಸ್ಟಾಕ್ ಪರಿಶೀಲಿಸಿ PO ಡ್ರಾಫ್ಟ್ ಮಾಡಲು ಆಟೋಮೇಷನ್ ಮಾಡಿ\"* ಎಂದು ಹೇಳಿ.",
+                        "अभी कोई ऑटोमेशन नहीं है। आप सीधे लिख सकते हैं: *\"हर सुबह कम स्टॉक चेक करके PO ड्राफ्ट बनाने का ऑटोमेशन बनाओ\"*।",
+                    )
 
     elif intent == "SAVE_MEMORY":
-        cleaned_val = re.sub(
-            r"(?i)^(please\s+)?(remember\s+that|save\s+preference\s*:?|set\s+preference\s*:?|ಇದನ್ನು\s*ನೆನಪಿಟ್ಟುಕೊ|ನೆನಪಿಟ್ಟುಕೊ|याद\s*रखो)\s*",
-            "",
-            clean_query,
-        ).strip()
-        if contains_secret_pattern(cleaned_val):
-            reply_md = _L(
-                eff_lang,
-                "Refused: SmartStock AI Memory never stores passwords, tokens, or API keys.",
-                "ತಿರಸ್ಕರಿಸಲಾಗಿದೆ: ಸ್ಮಾರ್ಟ್‌ಸ್ಟಾಕ್ AI ಮೆಮೊರಿಯಲ್ಲಿ ಪಾಸ್‌ವರ್ಡ್, ಟೋಕನ್ ಅಥವಾ API ಕೀಗಳನ್ನು ಎಂದಿಗೂ ಉಳಿಸುವುದಿಲ್ಲ.",
-                "अस्वीकृत: SmartStock AI मेमोरी में पासवर्ड या API कुंजी कभी सेव नहीं की जाती।",
+        if role not in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value):
+            trace.record_tool_result(
+                agent_name="ReportingAgent",
+                tool_name="SAVE_MEMORY",
+                label="Save Workspace Memory Rule",
+                status="DENIED",
+                ms=1,
+                summary=f"Role '{role}' denied",
+                is_mutating=True,
             )
-            data_quality = "GOVERNANCE_BLOCK"
-        elif not cleaned_val:
-            reply_md = _L(
-                eff_lang,
-                "Tell me what rule you want me to remember (for example: *Remember that I prefer 14 days safety stock for dairy*).",
-                "ನಾನು ಯಾವ ನಿಯಮವನ್ನು ನೆನಪಿಟ್ಟುಕೊಳ್ಳಬೇಕು ಎಂದು ತಿಳಿಸಿ (ಉದಾ: *ಹಾಲಿನ ಸರಕುಗಳಿಗೆ 14 ದಿನಗಳ ಸ್ಟಾಕ್ ಇಡಿ ಎಂದು ನೆನಪಿಟ್ಟುಕೊ*).",
-                "कृपया वह नियम लिखें जो आप याद रखना चाहते हैं।",
-            )
+            verified_dict["rbac_restricted"] = True
+            reply_md = localize_restriction_notice(eff_lang, role, "Saving Workspace Rules")
         else:
-            mkey = f"rule_{utc_now().strftime('%Y%m%d%H%M%S')}"
-            mem = AIMemory(
-                business_id=bid,
-                user_id=ctx.user.id,
-                memory_key=mkey,
-                memory_value=redact_secrets(cleaned_val),
-                category="SUPPLIER" if "supplier" in normalized_q.lower() else ("INVENTORY_RULE" if "stock" in normalized_q.lower() else "PREFERENCE"),
-                source="USER_EXPLICIT",
-            )
-            db.add(mem)
-            db.flush()
-            trace.add_agent("ReportingAgent", "Saved explicit business preference to tenant memory.")
-            reply_md = _L(
-                eff_lang,
-                f"Got it — saved to **{ctx.business.name}** rules:\n\n> *{mem.memory_value}*\n\nI'll apply this automatically going forward.",
-                f"ಸರಿ! **{ctx.business.name}** ನಿಯಮಗಳಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ:\n\n> *{mem.memory_value}*\n\nಮುಂದೆ ಎಲ್ಲಾ ಸಲಹೆಗಳಲ್ಲಿ ಇದನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಬಳಸುತ್ತೇನೆ.",
-                f"ठीक है! **{ctx.business.name}** के नियमों में सेव किया गया:\n\n> *{mem.memory_value}*",
-            )
-            follow_ups = [_L(eff_lang, "Show all saved rules", "ಉಳಿಸಿದ ಎಲ್ಲಾ ನಿಯಮಗಳನ್ನು ತೋರಿಸಿ", "सभी सेव नियम दिखाओ")]
+            cleaned_val = re.sub(
+                r"(?i)^(please\s+)?(remember\s+that|save\s+preference\s*:?|set\s+preference\s*:?|ಇದನ್ನು\s*ನೆನಪಿಟ್ಟುಕೊ|ನೆನಪಿಟ್ಟುಕೊ|याद\s*रखो)\s*",
+                "",
+                clean_query,
+            ).strip()
+            if contains_secret_pattern(cleaned_val):
+                reply_md = _L(
+                    eff_lang,
+                    "Refused: SmartStock AI Memory never stores passwords, tokens, or API keys.",
+                    "ತಿರಸ್ಕರಿಸಲಾಗಿದೆ: ಸ್ಮಾರ್ಟ್‌ಸ್ಟಾಕ್ AI ಮೆಮೊರಿಯಲ್ಲಿ ಪಾಸ್‌ವರ್ಡ್, ಟೋಕನ್ ಅಥವಾ API ಕೀಗಳನ್ನು ಎಂದಿಗೂ ಉಳಿಸುವುದಿಲ್ಲ.",
+                    "अस्वीकृत: SmartStock AI मेमोरी में पासवर्ड या API कुंजी कभी सेव नहीं की जाती।",
+                )
+                data_quality = "GOVERNANCE_BLOCK"
+            elif not cleaned_val:
+                reply_md = _L(
+                    eff_lang,
+                    "Tell me what rule you want me to remember (for example: *Remember that I prefer 14 days safety stock for dairy*).",
+                    "ನಾನು ಯಾವ ನಿಯಮವನ್ನು ನೆನಪಿಟ್ಟುಕೊಳ್ಳಬೇಕು ಎಂದು ತಿಳಿಸಿ (ಉದಾ: *ಹಾಲಿನ ಸರಕುಗಳಿಗೆ 14 ದಿನಗಳ ಸ್ಟಾಕ್ ಇಡಿ ಎಂದು ನೆನಪಿಟ್ಟುಕೊ*).",
+                    "कृपया वह नियम लिखें जो आप याद रखना चाहते हैं।",
+                )
+            else:
+                mkey = f"rule_{utc_now().strftime('%Y%m%d%H%M%S')}"
+                mem = AIMemory(
+                    business_id=bid,
+                    user_id=ctx.user.id,
+                    memory_key=mkey,
+                    memory_value=redact_secrets(cleaned_val),
+                    category="SUPPLIER" if "supplier" in normalized_q.lower() else ("INVENTORY_RULE" if "stock" in normalized_q.lower() else "PREFERENCE"),
+                    source="USER_EXPLICIT",
+                )
+                db.add(mem)
+                db.flush()
+                trace.add_agent("ReportingAgent", "Saved explicit business preference to tenant memory.")
+                reply_md = _L(
+                    eff_lang,
+                    f"Got it — saved to **{ctx.business.name}** rules:\n\n> *{mem.memory_value}*\n\nI'll apply this automatically going forward.",
+                    f"ಸರಿ! **{ctx.business.name}** ನಿಯಮಗಳಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ:\n\n> *{mem.memory_value}*\n\nಮುಂದೆ ಎಲ್ಲಾ ಸಲಹೆಗಳಲ್ಲಿ ಇದನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಬಳಸುತ್ತೇನೆ.",
+                    f"ठीक है! **{ctx.business.name}** के नियमों में सेव किया गया:\n\n> *{mem.memory_value}*",
+                )
+                follow_ups = [_L(eff_lang, "Show all saved rules", "ಉಳಿಸಿದ ಎಲ್ಲಾ ನಿಯಮಗಳನ್ನು ತೋರಿಸಿ", "सभी सेव नियम दिखाओ")]
 
     elif intent == "SALES_SUMMARY":
         clean_q_low = clean_query.lower()
@@ -2111,47 +2170,52 @@ def run_ai_ultra_turn(
                 )
 
     elif intent == "DOCUMENT_ANALYSIS":
-        doc = None
-        if document_id:
-            doc = db.query(AIDocument).filter(AIDocument.id == document_id, AIDocument.business_id == bid).first()
-        if not doc:
-            doc = db.query(AIDocument).filter(AIDocument.business_id == bid).order_by(desc(AIDocument.created_at)).first()
-        if not doc:
-            reply_md = _L(eff_lang, "No uploaded document found yet. Click **+** in the search bar to upload a bill, quote, CSV, or XLSX file.", "ಇನ್ನೂ ಯಾವುದೇ ದಾಖಲೆ ಅಪ್‌ಲೋಡ್ ಆಗಿಲ್ಲ. ಸರ್ಚ್ ಬಾರ್‌ನಲ್ಲಿರುವ **+** ಬಟನ್ ಮೂಲಕ ಬಿಲ್ ಅಥವಾ CSV ಫೈಲ್ ಸೇರಿಸಿ.", "अभी कोई दस्तावेज़ अपलोड नहीं हुआ है।")
+        if not is_tool_allowed(role, "document_analysis"):
+            trace.run_tool("DocumentIntelligenceAgent", "document_analysis", "Analyze Uploaded Document", role, lambda: None)
+            verified_dict["rbac_restricted"] = True
+            reply_md = localize_restriction_notice(eff_lang, role, "Document Analysis & Invoice Parsing")
         else:
-            extracted = json.loads(doc.extracted_json or "{}")
-            verified_dict["document"] = {"filename": doc.filename, "document_type": doc.document_type, "extracted": extracted}
-            trace.add_agent("DocumentIntelligenceAgent", f"Analyzed '{doc.filename}' ({doc.document_type}): {extracted.get('items_count', 0)} lines parsed.")
-            lines = extracted.get("line_items", [])
-            if is_deep and lines:
-                tables.append(
-                    AITableSpec(
-                        table_id="doc_items_table",
-                        title=_L(eff_lang, f"Extracted Items — {doc.filename}", f"ಫೈಲ್ ವಿವರಗಳು — {doc.filename}", f"निकाले गए आइटम — {doc.filename}"),
-                        columns=[_L(eff_lang, "Line Item", "ವಸ್ತು", "आइटम"), _L(eff_lang, "Qty", "ಪ್ರಮಾಣ", "मात्रा"), _L(eff_lang, "Unit Cost", "ದರ", "दर"), _L(eff_lang, "Matched SKU", "ಹೊಂದಾಣಿಕೆ", "मैच"), _L(eff_lang, "Cost Delta", "ಬೆಲೆ ಬದಲಾವಣೆ", "अंतर")],
-                        rows=[[l.get("item_name", ""), str(l.get("quantity", 0)), f"₹{float(l.get('unit_cost', 0)):,.2f}", l.get("matched_product_name") or "Unmatched", f"{l['cost_change_percent']:+.1f}%" if l.get("cost_change_percent") is not None else "—"] for l in lines[:15]],
+            doc = None
+            if document_id:
+                doc = db.query(AIDocument).filter(AIDocument.id == document_id, AIDocument.business_id == bid).first()
+            if not doc:
+                doc = db.query(AIDocument).filter(AIDocument.business_id == bid).order_by(desc(AIDocument.created_at)).first()
+            if not doc:
+                reply_md = _L(eff_lang, "No uploaded document found yet. Click **+** in the search bar to upload a bill, quote, CSV, or XLSX file.", "ಇನ್ನೂ ಯಾವುದೇ ದಾಖಲೆ ಅಪ್‌ಲೋಡ್ ಆಗಿಲ್ಲ. ಸರ್ಚ್ ಬಾರ್‌ನಲ್ಲಿರುವ **+** ಬಟನ್ ಮೂಲಕ ಬಿಲ್ ಅಥವಾ CSV ಫೈಲ್ ಸೇರಿಸಿ.", "अभी कोई दस्तावेज़ अपलोड नहीं हुआ है।")
+            else:
+                extracted = json.loads(doc.extracted_json or "{}")
+                verified_dict["document"] = {"filename": doc.filename, "document_type": doc.document_type, "extracted": extracted}
+                trace.add_agent("DocumentIntelligenceAgent", f"Analyzed '{doc.filename}' ({doc.document_type}): {extracted.get('items_count', 0)} lines parsed.")
+                lines = extracted.get("line_items", [])
+                if is_deep and lines:
+                    tables.append(
+                        AITableSpec(
+                            table_id="doc_items_table",
+                            title=_L(eff_lang, f"Extracted Items — {doc.filename}", f"ಫೈಲ್ ವಿವರಗಳು — {doc.filename}", f"निकाले गए आइटम — {doc.filename}"),
+                            columns=[_L(eff_lang, "Line Item", "ವಸ್ತು", "आइटम"), _L(eff_lang, "Qty", "ಪ್ರಮಾಣ", "मात्रा"), _L(eff_lang, "Unit Cost", "ದರ", "दर"), _L(eff_lang, "Matched SKU", "ಹೊಂದಾಣಿಕೆ", "मैच"), _L(eff_lang, "Cost Delta", "ಬೆಲೆ ಬದಲಾವಣೆ", "अंतर")],
+                            rows=[[l.get("item_name", ""), str(l.get("quantity", 0)), f"₹{float(l.get('unit_cost', 0)):,.2f}", l.get("matched_product_name") or "Unmatched", f"{l['cost_change_percent']:+.1f}%" if l.get("cost_change_percent") is not None else "—"] for l in lines[:15]],
+                        )
                     )
+                    kpis = [
+                        AIKpiMetric(label=_L(eff_lang, "Line Items", "ಒಟ್ಟು ಸಾಲುಗಳು", "कुल आइटम"), value=str(extracted.get("items_count", 0)), tone="info"),
+                        AIKpiMetric(label=_L(eff_lang, "Catalog Matches", "ಹೊಂದಾಣಿಕೆ ವಸ್ತುಗಳು", "कैटलॉग मैच"), value=str(extracted.get("matched_items_count", 0)), tone="positive" if extracted.get("matched_items_count", 0) > 0 else "warning"),
+                        AIKpiMetric(label=_L(eff_lang, "Computed Subtotal", "ಒಟ್ಟು ಮೊತ್ತ", "कुल राशि"), value=f"₹{extracted.get('math_check', {}).get('computed_subtotal', 0):,.2f}", tone="neutral"),
+                    ]
+                if is_tool_allowed(role, "IMPORT_DOCUMENT_ITEMS") and extracted.get("matched_items_count", 0) > 0:
+                    appr = build_document_import_draft(db, ctx, document=doc, extracted=extracted, conversation_id=conv.id, task_id=task.id, language=eff_lang)
+                    if appr:
+                        approval_ids.append(appr.id)
+                        verified_dict["approvals"] = [approval_to_out(appr).model_dump()]
+                warnings = extracted.get("warnings", [])
+                warn_md = "\n\n**Notes:**\n" + "\n".join(f"- {w}" for w in warnings) if warnings else ""
+                reply_md = _L(
+                    eff_lang,
+                    f"Analyzed **`{doc.filename}`** (`{doc.document_type}`): extracted **{extracted.get('items_count', 0)}** line item(s), with **{extracted.get('matched_items_count', 0)}** matched to your catalog." + warn_md,
+                    f"**`{doc.filename}`** ಪರಿಶೀಲಿಸಲಾಗಿದೆ: ಒಟ್ಟು **{extracted.get('items_count', 0)}** ವಸ್ತುಗಳು ಸಿಕ್ಕಿವೆ (**{extracted.get('matched_items_count', 0)}** ನಿಮ್ಮ ಅಂಗಡಿ ಪಟ್ಟಿಗೆ ಹೊಂದಾಣಿಕೆಯಾಗಿವೆ).",
+                    f"**`{doc.filename}`** की जाँच पूरी हुई: कुल **{extracted.get('items_count', 0)}** आइटम मिले (**{extracted.get('matched_items_count', 0)}** कैटलॉग से मैच हुए)।",
                 )
-                kpis = [
-                    AIKpiMetric(label=_L(eff_lang, "Line Items", "ಒಟ್ಟು ಸಾಲುಗಳು", "कुल आइटम"), value=str(extracted.get("items_count", 0)), tone="info"),
-                    AIKpiMetric(label=_L(eff_lang, "Catalog Matches", "ಹೊಂದಾಣಿಕೆ ವಸ್ತುಗಳು", "कैटलॉग मैच"), value=str(extracted.get("matched_items_count", 0)), tone="positive" if extracted.get("matched_items_count", 0) > 0 else "warning"),
-                    AIKpiMetric(label=_L(eff_lang, "Computed Subtotal", "ಒಟ್ಟು ಮೊತ್ತ", "कुल राशि"), value=f"₹{extracted.get('math_check', {}).get('computed_subtotal', 0):,.2f}", tone="neutral"),
-                ]
-            if is_tool_allowed(role, "IMPORT_DOCUMENT_ITEMS") and extracted.get("matched_items_count", 0) > 0:
-                appr = build_document_import_draft(db, ctx, document=doc, extracted=extracted, conversation_id=conv.id, task_id=task.id, language=eff_lang)
-                if appr:
-                    approval_ids.append(appr.id)
-                    verified_dict["approvals"] = [approval_to_out(appr).model_dump()]
-            warnings = extracted.get("warnings", [])
-            warn_md = "\n\n**Notes:**\n" + "\n".join(f"- {w}" for w in warnings) if warnings else ""
-            reply_md = _L(
-                eff_lang,
-                f"Analyzed **`{doc.filename}`** (`{doc.document_type}`): extracted **{extracted.get('items_count', 0)}** line item(s), with **{extracted.get('matched_items_count', 0)}** matched to your catalog." + warn_md,
-                f"**`{doc.filename}`** ಪರಿಶೀಲಿಸಲಾಗಿದೆ: ಒಟ್ಟು **{extracted.get('items_count', 0)}** ವಸ್ತುಗಳು ಸಿಕ್ಕಿವೆ (**{extracted.get('matched_items_count', 0)}** ನಿಮ್ಮ ಅಂಗಡಿ ಪಟ್ಟಿಗೆ ಹೊಂದಾಣಿಕೆಯಾಗಿವೆ).",
-                f"**`{doc.filename}`** की जाँच पूरी हुई: कुल **{extracted.get('items_count', 0)}** आइटम मिले (**{extracted.get('matched_items_count', 0)}** कैटलॉग से मैच हुए)।",
-            )
-            if approval_ids:
-                reply_md += _L(eff_lang, "\n\nAn **Import Approval Draft** is ready below.", "\n\nಸ್ಟಾಕ್ ಸೇರಿಸಲು **ಅನುಮೋದನೆ ಡ್ರಾಫ್ಟ್** ಕೆಳಗಿದೆ.", "\n\nस्टॉक जोड़ने के लिए **मंज़ूरी ड्राफ्ट** नीचे तैयार है।")
+                if approval_ids:
+                    reply_md += _L(eff_lang, "\n\nAn **Import Approval Draft** is ready below.", "\n\nಸ್ಟಾಕ್ ಸೇರಿಸಲು **ಅನುಮೋದನೆ ಡ್ರಾಫ್ಟ್** ಕೆಳಗಿದೆ.", "\n\nस्टॉक जोड़ने के लिए **मंज़ूरी ड्राफ्ट** नीचे तैयार है।")
 
     elif intent == "WHAT_IF_SIMULATION":
         q_low = clean_query.lower()
@@ -2648,32 +2712,36 @@ def run_ai_ultra_turn(
         s1 = _run_parallel_stage1(db, ctx, trace, role, stage1_specs, allow_parallel=allow_parallel_db)
 
         if "document" in compound_tasks:
-            doc = db.query(AIDocument).filter(AIDocument.id == document_id, AIDocument.business_id == bid).first() if document_id else db.query(AIDocument).filter(AIDocument.business_id == bid).order_by(desc(AIDocument.created_at)).first()
-            if doc:
-                extracted = json.loads(doc.extracted_json or "{}")
-                verified_dict["document"] = {"filename": doc.filename, "document_type": doc.document_type, "extracted": extracted}
-                trace.add_agent("DocumentIntelligenceAgent", f"Parsed '{doc.filename}' ({extracted.get('items_count', 0)} line items).")
-                sections.append(_L(
-                    eff_lang,
-                    f"**Document (`{doc.filename}`):** Parsed **{extracted.get('items_count', 0)}** item(s) ({extracted.get('matched_items_count', 0)} matched).",
-                    f"**ದಾಖಲೆ (`{doc.filename}`):** **{extracted.get('items_count', 0)}** ವಸ್ತುಗಳು ({extracted.get('matched_items_count', 0)} ಹೊಂದಾಣಿಕೆ).",
-                    f"**दस्तावेज़ (`{doc.filename}`):** **{extracted.get('items_count', 0)}** आइटम।",
-                ))
-                lines = extracted.get("line_items", [])
-                if is_deep and lines:
-                    tables.append(
-                        AITableSpec(
-                            table_id="multi_doc_items",
-                            title=f"{_L(eff_lang, 'Extracted Items', 'ಫೈಲ್ ವಿವರ', 'आइटम')} — {doc.filename}",
-                            columns=[_L(eff_lang, "Line Item", "ವಸ್ತು", "आइटम"), _L(eff_lang, "Qty", "ಪ್ರಮಾಣ", "मात्रा"), _L(eff_lang, "Unit Cost", "ದರ", "दर"), _L(eff_lang, "Matched SKU", "ಹೊಂದಾಣಿಕೆ", "मैच")],
-                            rows=[[l.get("item_name", ""), str(l.get("quantity", 0)), f"₹{float(l.get('unit_cost', 0)):,.2f}", l.get("matched_product_name") or "Unmatched"] for l in lines[:8]],
+            if not is_tool_allowed(role, "document_analysis"):
+                trace.run_tool("DocumentIntelligenceAgent", "document_analysis", "Analyze Uploaded Document", role, lambda: None)
+                denied_sections.append(_L(eff_lang, "Document Analysis & Supplier Bills", "ದಾಖಲೆ ವಿಶ್ಲೇಷಣೆ", "दस्तावेज़ विश्लेषण"))
+            else:
+                doc = db.query(AIDocument).filter(AIDocument.id == document_id, AIDocument.business_id == bid).first() if document_id else db.query(AIDocument).filter(AIDocument.business_id == bid).order_by(desc(AIDocument.created_at)).first()
+                if doc:
+                    extracted = json.loads(doc.extracted_json or "{}")
+                    verified_dict["document"] = {"filename": doc.filename, "document_type": doc.document_type, "extracted": extracted}
+                    trace.add_agent("DocumentIntelligenceAgent", f"Parsed '{doc.filename}' ({extracted.get('items_count', 0)} line items).")
+                    sections.append(_L(
+                        eff_lang,
+                        f"**Document (`{doc.filename}`):** Parsed **{extracted.get('items_count', 0)}** item(s) ({extracted.get('matched_items_count', 0)} matched).",
+                        f"**ದಾಖಲೆ (`{doc.filename}`):** **{extracted.get('items_count', 0)}** ವಸ್ತುಗಳು ({extracted.get('matched_items_count', 0)} ಹೊಂದಾಣಿಕೆ).",
+                        f"**दस्तावेज़ (`{doc.filename}`):** **{extracted.get('items_count', 0)}** आइटम।",
+                    ))
+                    lines = extracted.get("line_items", [])
+                    if is_deep and lines:
+                        tables.append(
+                            AITableSpec(
+                                table_id="multi_doc_items",
+                                title=f"{_L(eff_lang, 'Extracted Items', 'ಫೈಲ್ ವಿವರ', 'आइटम')} — {doc.filename}",
+                                columns=[_L(eff_lang, "Line Item", "ವಸ್ತು", "आइटम"), _L(eff_lang, "Qty", "ಪ್ರಮಾಣ", "मात्रा"), _L(eff_lang, "Unit Cost", "ದರ", "दर"), _L(eff_lang, "Matched SKU", "ಹೊಂದಾಣಿಕೆ", "मैच")],
+                                rows=[[l.get("item_name", ""), str(l.get("quantity", 0)), f"₹{float(l.get('unit_cost', 0)):,.2f}", l.get("matched_product_name") or "Unmatched"] for l in lines[:8]],
+                            )
                         )
-                    )
-                if ("import" in clean_query.lower() or mode == "AGENT") and is_tool_allowed(role, "IMPORT_DOCUMENT_ITEMS") and extracted.get("matched_items_count", 0) > 0:
-                    appr = build_document_import_draft(db, ctx, document=doc, extracted=extracted, conversation_id=conv.id, task_id=task.id)
-                    if appr:
-                        approval_ids.append(appr.id)
-                        verified_dict.setdefault("approvals", []).append(approval_to_out(appr).model_dump())
+                    if ("import" in clean_query.lower() or mode == "AGENT") and is_tool_allowed(role, "IMPORT_DOCUMENT_ITEMS") and extracted.get("matched_items_count", 0) > 0:
+                        appr = build_document_import_draft(db, ctx, document=doc, extracted=extracted, conversation_id=conv.id, task_id=task.id)
+                        if appr:
+                            approval_ids.append(appr.id)
+                            verified_dict.setdefault("approvals", []).append(approval_to_out(appr).model_dump())
 
         if "profit_drop" in compound_tasks:
             ok, pnl_cmp = s1.get("profit_drop", (False, None))
@@ -3228,6 +3296,10 @@ def run_ai_ultra_turn(
         },
     )
 
+    if cancel_event is not None and cancel_event.is_set():
+        db.rollback()
+        raise RuntimeError("AI streaming turn cancelled prior to commit")
+
     db.commit()
     db.refresh(user_msg)
     db.refresh(asst_msg)
@@ -3265,6 +3337,13 @@ def stream_ai_ultra_chat(
     result_holder: Dict[str, Any] = {}
     err_holder: Dict[str, BaseException] = {}
 
+    # Never share caller's request-scoped Session across threads; bind a dedicated worker SessionFactory.
+    worker_bind = db.get_bind()
+    WorkerSession = sessionmaker(bind=worker_bind, autoflush=False, autocommit=False)
+    uid = ctx.user.id
+    bid = ctx.business.id
+    mid = ctx.membership.id
+
     def _on_ev(ev_name: str, data: Dict[str, Any]) -> None:
         if not cancel_ev.is_set():
             ev_q.put((ev_name, data))
@@ -3275,19 +3354,26 @@ def stream_ai_ultra_chat(
 
     def _worker() -> None:
         try:
-            res = run_ai_ultra_turn(
-                db=db,
-                ctx=ctx,
-                message=message,
-                conversation_id=conversation_id,
-                mode=mode,
-                language=language,
-                document_id=document_id,
-                on_event=_on_ev,
-                on_text_chunk=_on_chunk,
-                cancel_event=cancel_ev,
-            )
-            ev_q.put(("_result", res))
+            with WorkerSession() as worker_db:
+                w_user = worker_db.query(User).filter(User.id == uid).first()
+                w_biz = worker_db.query(Business).filter(Business.id == bid).first()
+                w_mem = worker_db.query(BusinessMembership).filter(BusinessMembership.id == mid).first()
+                if not (w_user and w_biz and w_mem):
+                    raise RuntimeError("Tenant context unavailable for streaming worker")
+                wctx = TenantContext(user=w_user, business=w_biz, membership=w_mem)
+                res = run_ai_ultra_turn(
+                    db=worker_db,
+                    ctx=wctx,
+                    message=message,
+                    conversation_id=conversation_id,
+                    mode=mode,
+                    language=language,
+                    document_id=document_id,
+                    on_event=_on_ev,
+                    on_text_chunk=_on_chunk,
+                    cancel_event=cancel_ev,
+                )
+                ev_q.put(("_result", res))
         except BaseException as exc:  # noqa: BLE001
             ev_q.put(("_error", exc))
         finally:

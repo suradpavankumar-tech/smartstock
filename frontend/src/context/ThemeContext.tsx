@@ -14,7 +14,8 @@ const ThemeContext = createContext<ThemeContextType>({
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(() => {
-    return (localStorage.getItem("smartstock_theme") as Theme) || "light";
+    const saved = localStorage.getItem("smartstock_theme");
+    return saved === "light" || saved === "dark" ? saved : "dark";
   });
 
   useEffect(() => {

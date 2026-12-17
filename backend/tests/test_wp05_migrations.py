@@ -35,7 +35,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
 V1_RECONCILE_PATH = BACKEND_DIR / "alembic" / "helpers" / "v1_reconcile.py"
 EXPECTED_V1_RECONCILE_SHA256 = "3e0559ed8627b8233010b34ea0f1d19e93495d13a9b02d9fde84f8acaaa69c64"
-HEAD_REVISION = "006_wp07_p0_security_hardening"
+HEAD_REVISION = "007_p0_hardening_and_constraints"
 EXPECTED_ORM_TABLE_COUNT = 38
 
 
@@ -194,7 +194,7 @@ def test_prohibited_downgrades_blocked_pre_execution_and_preserve_data(tmp_path:
     prohibited_from_head = [
         ("downgrade", "000_core_erp_baseline"),
         ("downgrade", "base"),
-        ("downgrade", "-6"),
+        ("downgrade", "-7"),
         ("downgrade", f"{HEAD_REVISION}:000_core_erp_baseline", "--sql"),
         ("downgrade", f"{HEAD_REVISION}:base", "--sql"),
     ]
@@ -373,7 +373,9 @@ def test_pre_patched_runtime_compat_standalone_unique_index_reconciliation(tmp_p
 
 
 def test_wp03_contract_and_immutable_helper_hash_and_url_normalization(monkeypatch: pytest.MonkeyPatch) -> None:
-    actual_sha = hashlib.sha256(V1_RECONCILE_PATH.read_bytes()).hexdigest()
+    actual_sha = hashlib.sha256(
+        V1_RECONCILE_PATH.read_bytes().replace(b"\r\n", b"\n")
+    ).hexdigest()
     assert actual_sha == EXPECTED_V1_RECONCILE_SHA256, (
         "v1_reconcile.py was modified after frozen WP-05 release! Create v2_reconcile.py instead."
     )

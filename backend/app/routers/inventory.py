@@ -12,7 +12,7 @@ from app.models.business import RoleEnum
 from app.schemas.inventory import StockMovementOut, StockAdjustmentRequest, LowStockAlertOut
 from app.schemas.product import ProductBatchOut
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, sqlite_write_guard
+from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, persist_deferred_anomaly_alert, sqlite_write_guard
 
 router = APIRouter(prefix="/inventory", tags=["Inventory Ledger & Alerts"])
 
@@ -99,8 +99,9 @@ def adjust_stock(
 
             db.commit()
             db.refresh(m)
-        except Exception:
+        except Exception as exc:
             db.rollback()
+            persist_deferred_anomaly_alert(db, exc)
             raise
 
     record_audit_log(

@@ -1,3 +1,4 @@
+import logging
 from fastapi import Depends, HTTPException, status, Header, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -60,7 +61,7 @@ def get_tenant_context(
     # Header takes precedence if provided and must be a valid positive integer
     if x_business_id is not None and x_business_id.strip() != "":
         cleaned_header = x_business_id.strip()
-        if not cleaned_header.isdigit() or int(cleaned_header) <= 0:
+        if not (cleaned_header.isascii() and cleaned_header.isdigit()) or int(cleaned_header) <= 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid X-Business-ID header"
@@ -160,7 +161,13 @@ def record_audit_log(
         return
 
     try:
-        db.add(log_entry)
+        with db.begin_nested():
+            db.add(log_entry)
+            db.flush()
         db.commit()
-    except Exception:
-        db.rollback()
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Audit log write skipped: %s", exc)
+        try:
+            db.expunge(log_entry)
+        except Exception:
+            pass

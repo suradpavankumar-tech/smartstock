@@ -23,6 +23,7 @@ export const StaffPage: React.FC = () => {
   const [invitations, setInvitations] = useState<StaffInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterRole, setFilterRole] = useState<"ALL" | Role | "SUSPENDED">("ALL");
 
@@ -162,7 +163,7 @@ export const StaffPage: React.FC = () => {
 
       await fetchStaff();
     } catch (err: any) {
-      alert(err.message || "Failed to send staff invitation");
+      setError(err.message || "Failed to send staff invitation");
     } finally {
       setSubmittingInvite(false);
     }
@@ -170,11 +171,13 @@ export const StaffPage: React.FC = () => {
 
   const handleRevokeInvitation = async (invitationId: number) => {
     setRevokingId(invitationId);
+    setError(null);
     try {
       await api.revokeStaffInvitation(invitationId);
+      setActionToast("Staff invitation revoked.");
       await fetchStaff();
     } catch (err: any) {
-      alert(err.message || "Failed to revoke invitation");
+      setError(err.message || "Failed to revoke invitation");
     } finally {
       setRevokingId(null);
     }
@@ -184,12 +187,14 @@ export const StaffPage: React.FC = () => {
   const handleUpdateRole = async () => {
     if (!editingStaff) return;
     setUpdatingRole(true);
+    setError(null);
     try {
       await api.updateStaff(editingStaff.id, { role: newSelectedRole });
       setEditingStaff(null);
+      setActionToast("Staff role updated successfully.");
       await fetchStaff();
     } catch (err: any) {
-      alert(err.message || "Failed to update role");
+      setError(err.message || "Failed to update role");
     } finally {
       setUpdatingRole(false);
     }
@@ -198,19 +203,21 @@ export const StaffPage: React.FC = () => {
   // Handle Toggle Active/Suspend
   const handleToggleStatus = async (member: StaffMember) => {
     if (!isStoreOwner) {
-      alert("Only the Store Owner can change staff status.");
+      setError("Only the Store Owner can change staff status.");
       return;
     }
     if (member.user_id === currentUser?.id) {
-      alert("You cannot suspend your own account.");
+      setError("You cannot suspend your own account.");
       return;
     }
     setTogglingId(member.id);
+    setError(null);
     try {
       await api.updateStaff(member.id, { is_active: !member.is_active });
+      setActionToast(`Updated account status for ${member.full_name}.`);
       await fetchStaff();
     } catch (err: any) {
-      alert(err.message || "Failed to update staff status");
+      setError(err.message || "Failed to update staff status");
     } finally {
       setTogglingId(null);
     }
@@ -220,10 +227,11 @@ export const StaffPage: React.FC = () => {
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resettingStaff || newPassword.trim().length < 8) {
-      alert("Password must be at least 8 characters.");
+      setError("Password must be at least 8 characters.");
       return;
     }
     setResettingPassword(true);
+    setError(null);
     try {
       const res = await api.resetStaffPassword(resettingStaff.id, newPassword.trim());
       setResetSuccessMessage(res.message);
@@ -238,7 +246,7 @@ export const StaffPage: React.FC = () => {
       setResettingStaff(null);
       setNewPassword("");
     } catch (err: any) {
-      alert(err.message || "Failed to reset password");
+      setError(err.message || "Failed to reset password");
     } finally {
       setResettingPassword(false);
     }
@@ -248,12 +256,14 @@ export const StaffPage: React.FC = () => {
   const handleDeleteStaff = async () => {
     if (!deletingStaff) return;
     setDeleting(true);
+    setError(null);
     try {
       await api.removeStaff(deletingStaff.id);
       setDeletingStaff(null);
+      setActionToast("Staff member removed from workspace.");
       await fetchStaff();
     } catch (err: any) {
-      alert(err.message || "Failed to remove staff member");
+      setError(err.message || "Failed to remove staff member");
     } finally {
       setDeleting(false);
     }
@@ -283,15 +293,14 @@ export const StaffPage: React.FC = () => {
         `Open the link to set your own password or sign in with your SmartStock account. Expires in 72 hours.`;
     }
 
-    return `🏪 *${shopName}* - Updated Staff Login Password\n` +
+    return `🏪 *${shopName}* - Staff Password Reset Notice\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `👤 *Staff Name:* ${card.full_name}\n` +
       `🛡️ *Role:* ${roleLabel}\n` +
       `📧 *Login Email:* ${card.email}\n` +
-      `🔑 *New Password:* ${card.secret}\n` +
       `🌐 *Store Portal:* ${appUrl}\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `⚠️ Note: Previous sessions were logged out. Keep this password confidential.`;
+      `Your temporary password has been updated by the store owner. Please collect your one-time password in person or via a secure channel and sign in at ${appUrl}. Previous sessions were logged out.`;
   };
 
   const copyToClipboard = (text: string) => {
@@ -306,7 +315,7 @@ export const StaffPage: React.FC = () => {
     const url = phoneParam
       ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(text)}`
       : `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -355,6 +364,22 @@ export const StaffPage: React.FC = () => {
       </div>
 
       {/* View-Only Banner for non-owners */}
+      {actionToast && (
+        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-300 text-xs flex items-center justify-between gap-3">
+          <span>{actionToast}</span>
+          <button type="button" onClick={() => setActionToast(null)} className="text-emerald-300/80 hover:text-emerald-200">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)} className="text-rose-300/80 hover:text-rose-200">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {!isStoreOwner && (
         <div className="p-3.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300 text-xs flex items-center gap-3">
           <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />

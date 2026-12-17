@@ -20,10 +20,15 @@
   }
 
   body {
-    background-color: #080B10;
-    color: #F8FAFC;
+    background-color: #F8FAFC;
+    color: #0F172A;
     @apply antialiased font-sans relative min-h-screen overflow-x-hidden selection:bg-[#5EEAD4]/25 selection:text-[#6EE7B7];
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .dark body {
+    background-color: #080B10;
+    color: #F8FAFC;
   }
 
   /* Apple-inspired Minimalist Mist Scrollbar */
@@ -234,48 +239,55 @@
   }
 }
 
-/* Global Midnight Mist Theme Normalization */
+/* Dark-Mode Midnight Mist Theme Normalization (scoped to .dark so Light Mode renders naturally) */
 @layer utilities {
-  .bg-white {
-    background-color: rgba(41, 52, 61, 0.58) !important;
+  .dark .bg-white {
+    background-color: rgba(41, 52, 61, 0.58);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border-color: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.16);
     color: #F8FAFC;
   }
-  .dark .dark\:bg-slate-900, .bg-slate-900 {
-    background-color: rgba(17, 23, 34, 0.85) !important;
+  .dark .dark\:bg-slate-900, .dark .bg-slate-900 {
+    background-color: rgba(17, 23, 34, 0.85);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    border-color: rgba(255, 255, 255, 0.14) !important;
+    border-color: rgba(255, 255, 255, 0.14);
   }
-  .dark .dark\:bg-slate-800, .bg-slate-800 {
-    background-color: rgba(41, 52, 61, 0.58) !important;
+  .dark .dark\:bg-slate-800, .dark .bg-slate-800 {
+    background-color: rgba(41, 52, 61, 0.58);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
-    border-color: rgba(255, 255, 255, 0.14) !important;
+    border-color: rgba(255, 255, 255, 0.14);
   }
-  .bg-slate-50, .dark .dark\:bg-slate-950 {
-    background-color: #080B10 !important;
+  .dark .bg-slate-50, .dark .dark\:bg-slate-950 {
+    background-color: #080B10;
   }
-  .border-slate-200, .border-slate-700, .border-slate-800 {
-    border-color: rgba(255, 255, 255, 0.14) !important;
+  .dark .border-slate-200, .dark .border-slate-700, .dark .border-slate-800 {
+    border-color: rgba(255, 255, 255, 0.14);
   }
-  .text-slate-900, .text-slate-800, .dark .dark\:text-white {
-    color: #F8FAFC !important;
+  .dark .text-slate-900, .dark .text-slate-800, .dark .dark\:text-white {
+    color: #F8FAFC;
   }
-  .text-slate-500, .text-slate-400 {
-    color: #A1AEBB !important;
+  .dark .text-slate-500, .dark .text-slate-400 {
+    color: #A1AEBB;
   }
 }
 
-/* Print styles for POS receipt */
+/* Print styles for POS receipt & printable audit/ledger modals */
 @media print {
   body * {
     visibility: hidden;
   }
-  #printable-receipt, #printable-receipt * {
-    visibility: visible;
+  .no-print,
+  .no-print * {
+    display: none !important;
+  }
+  #printable-receipt,
+  #printable-receipt *,
+  .printable-area,
+  .printable-area * {
+    visibility: visible !important;
   }
   #printable-receipt {
     position: absolute;
@@ -287,5 +299,25 @@
     font-size: 12px;
     background: #fff;
     color: #000;
+  }
+  .printable-area {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  .printable-area * {
+    color: #0f172a !important;
+    background: transparent !important;
+    border-color: #cbd5e1 !important;
   }
 }

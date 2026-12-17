@@ -1,6 +1,86 @@
+import ast
 import math
+import operator
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+
+_ALLOWED_BINARY_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Mod: operator.mod,
+}
+
+_ALLOWED_UNARY_OPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+MAX_MATH_EXPR_LEN = 64
+MAX_MATH_AST_DEPTH = 8
+
+
+def _eval_math_ast_node(node: ast.AST, depth: int = 0) -> float:
+    if depth > MAX_MATH_AST_DEPTH:
+        raise ValueError("Arithmetic expression exceeds maximum nesting depth")
+    if isinstance(node, ast.Expression):
+        return _eval_math_ast_node(node.body, depth)
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+            raise ValueError("Only numeric constants are permitted")
+        val = float(node.value)
+        if not math.isfinite(val):
+            raise ValueError("Non-finite constant")
+        return val
+    if isinstance(node, ast.UnaryOp):
+        op_fn = _ALLOWED_UNARY_OPS.get(type(node.op))
+        if op_fn is None:
+            raise ValueError(f"Unsupported unary operator: {type(node.op).__name__}")
+        res = float(op_fn(_eval_math_ast_node(node.operand, depth + 1)))
+        if not math.isfinite(res):
+            raise ValueError("Arithmetic overflow")
+        return res
+    if isinstance(node, ast.BinOp):
+        op_fn = _ALLOWED_BINARY_OPS.get(type(node.op))
+        if op_fn is None:
+            raise ValueError(f"Unsupported binary operator: {type(node.op).__name__}")
+        left = _eval_math_ast_node(node.left, depth + 1)
+        right = _eval_math_ast_node(node.right, depth + 1)
+        if isinstance(node.op, (ast.Div, ast.Mod)) and right == 0.0:
+            raise ValueError("Division by zero")
+        res = float(op_fn(left, right))
+        if not math.isfinite(res):
+            raise ValueError("Arithmetic overflow")
+        return res
+    raise ValueError(f"Unsupported AST syntax: {type(node).__name__}")
+
+
+def _safe_eval_math_expr(raw_expr: str) -> float:
+    expr = (raw_expr or "").strip()
+    if not expr or len(expr) > MAX_MATH_EXPR_LEN:
+        raise ValueError("Expression empty or exceeds 64-character limit")
+    tree = ast.parse(expr, mode="eval")
+    return _eval_math_ast_node(tree, depth=0)
+
+
+def _try_safe_math(raw_expr: str, lang: str = "en") -> Optional[str]:
+    expr = (raw_expr or "").strip()
+    if not expr or len(expr) > MAX_MATH_EXPR_LEN:
+        return None
+    if not re.fullmatch(r"[\d\s.+\-*/%()]+", expr):
+        return None
+    if not any(op in expr for op in ("+", "-", "*", "/", "%")):
+        return None
+    try:
+        val = _safe_eval_math_expr(expr)
+        if math.isfinite(val):
+            formatted = f"{int(val):,}" if (val.is_integer() and abs(val) < 1e15) else f"{val:,.2f}"
+            return f"`{expr}` = **{formatted}**"
+    except Exception:
+        return None
+    return None
 
 
 def _try_solve_retail_math(text: str, lang: str) -> Optional[str]:
@@ -76,21 +156,12 @@ def _try_solve_retail_math(text: str, lang: str) -> Optional[str]:
             return f"**{pct:g}%** of **{base:,.2f}** is **{part:,.2f}** (+{pct:g}% = **{added:,.2f}**, −{pct:g}% = **{minus:,.2f}**)."
 
     # Pattern 3: Pure simple arithmetic expression like "250 * 12" or "1500 / 24"
-    expr_m = re.match(r"^(?:calculate|calc|what is|eshtu|kitna|=)?\s*([\d\s.+\-*/()]+)\??$", low.strip())
+    expr_m = re.match(r"^(?:calculate|calc|what is|eshtu|kitna|=)?\s*([\d\s.+\-*/%()]+)\??$", low.strip())
     if expr_m:
         raw_expr = expr_m.group(1).strip()
-        if any(op in raw_expr for op in ("+", "-", "*", "/")) and len(raw_expr) <= 40:
-            try:
-                val = eval(raw_expr, {"__builtins__": {}}, {})  # validated digits + arithmetic ops only
-                if isinstance(val, (int, float)) and not math.isnan(val) and not math.isinf(val):
-                    formatted = f"{val:,.2f}" if isinstance(val, float) and not val.is_integer() else f"{int(val):,}"
-                    if lang == "kn":
-                        return f"`{raw_expr}` = **{formatted}**"
-                    if lang == "hi":
-                        return f"`{raw_expr}` = **{formatted}**"
-                    return f"`{raw_expr}` = **{formatted}**"
-            except Exception:
-                pass
+        math_reply = _try_safe_math(raw_expr, lang=lang)
+        if math_reply is not None:
+            return math_reply
     return None
 
 

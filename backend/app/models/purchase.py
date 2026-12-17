@@ -86,7 +86,7 @@ class PurchaseReceipt(Base):
     __tablename__ = "purchase_receipts"
 
     id = Column(Integer, primary_key=True, index=True)
-    business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=True, index=True)
+    business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True)
     receipt_number = Column(String(100), nullable=False)
     received_date = Column(Date, default=date.today)

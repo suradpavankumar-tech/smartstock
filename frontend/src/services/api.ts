@@ -1,6 +1,6 @@
 import {
   User, Business, BusinessSummary, StaffMember, StaffInvitation, InvitationPreview, Role, Category, Product, ProductBatch, StockMovement,
-  Invoice, Supplier, PurchaseOrder, Customer, CustomerPayment, Expense, FinancialSummary,
+  Invoice, SalesReturn, SalesReturnCreateRequest, Supplier, PurchaseOrder, Customer, CustomerPayment, Expense, FinancialSummary,
   DailySalesPoint, ProductPerformancePoint, CategoryPerformancePoint,
   StockAgeingReport, ProductForecastReport, ForecastItemDetail,
   ReorderRecommendation, ReconciliationSession, ReconciliationItem,
@@ -31,14 +31,23 @@ class ApiService {
     return headers;
   }
 
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async rawFetch(
+    endpoint: string,
+    options: RequestInit = {},
+    includeJsonContentType: boolean = true
+  ): Promise<Response> {
     const url = `${API_BASE_URL}${endpoint}`;
-    const headers = { ...this.getHeaders(), ...(options.headers || {}) };
+    const headers: Record<string, string> = {
+      ...this.getHeaders(),
+      ...((options.headers as Record<string, string>) || {}),
+    };
+    if (!includeJsonContentType) {
+      delete headers["Content-Type"];
+    }
 
     try {
       const response = await fetch(url, { ...options, headers });
       if (response.status === 401) {
-        // Clear expired auth session
         localStorage.removeItem("smartstock_token");
         window.dispatchEvent(new Event("auth:logout"));
         throw new Error("Session expired. Please log in again.");
@@ -59,13 +68,18 @@ class ApiService {
         } catch (_) {}
         throw new Error(errorDetail);
       }
-      return await response.json();
+      return response;
     } catch (err: any) {
       if (err.name === "TypeError" && err.message.includes("fetch")) {
         throw new Error("Network unavailable. Please check your internet connection.");
       }
       throw err;
     }
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    const response = await this.rawFetch(endpoint, options, true);
+    return await response.json();
   }
 
   // --- Auth & Tenant ---
@@ -198,32 +212,22 @@ class ApiService {
   async previewProductsCSV(file: File): Promise<any> {
     const formData = new FormData();
     formData.append("file", file);
-    const token = localStorage.getItem("smartstock_token");
-    const res = await fetch(`${API_BASE_URL}/products/import/preview`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "X-Business-ID": localStorage.getItem("smartstock_active_business_id") || "",
-      },
-      body: formData,
-    });
-    if (!res.ok) throw new Error("Failed to preview CSV");
+    const res = await this.rawFetch(
+      "/products/import/preview",
+      { method: "POST", body: formData },
+      false
+    );
     return res.json();
   }
 
   async executeProductsCSV(file: File): Promise<any> {
     const formData = new FormData();
     formData.append("file", file);
-    const token = localStorage.getItem("smartstock_token");
-    const res = await fetch(`${API_BASE_URL}/products/import/execute`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "X-Business-ID": localStorage.getItem("smartstock_active_business_id") || "",
-      },
-      body: formData,
-    });
-    if (!res.ok) throw new Error("Failed to import CSV");
+    const res = await this.rawFetch(
+      "/products/import/execute",
+      { method: "POST", body: formData },
+      false
+    );
     return res.json();
   }
 
@@ -278,24 +282,7 @@ class ApiService {
   }
 
   async exportProductsCsv(): Promise<string> {
-    const headers: Record<string, string> = { ...this.getHeaders() };
-    delete headers["Content-Type"];
-    const res = await fetch(`${API_BASE_URL}/products/export/csv`, {
-      method: "GET",
-      headers,
-    });
-    if (!res.ok) {
-      let msg = `Failed to export products CSV (${res.status})`;
-      try {
-        const errJson = await res.json();
-        if (errJson.detail) {
-          msg = typeof errJson.detail === "string" ? errJson.detail : JSON.stringify(errJson.detail);
-        }
-      } catch {
-        // use status text
-      }
-      throw new Error(msg);
-    }
+    const res = await this.rawFetch("/products/export/csv", { method: "GET" }, false);
     return res.text();
   }
 
@@ -307,10 +294,17 @@ class ApiService {
     });
   }
 
-  async getInvoices(search?: string, limit?: number): Promise<Invoice[]> {
+  async getInvoices(
+    search?: string,
+    limit?: number,
+    filters?: { date_from?: string; date_to?: string; status_filter?: string }
+  ): Promise<Invoice[]> {
     const q = new URLSearchParams();
     if (search) q.append("search", search);
     if (limit) q.append("limit", limit.toString());
+    if (filters?.date_from) q.append("date_from", filters.date_from);
+    if (filters?.date_to) q.append("date_to", filters.date_to);
+    if (filters?.status_filter) q.append("status_filter", filters.status_filter);
     const qs = q.toString() ? `?${q.toString()}` : "";
     return this.request(`/invoices/${qs}`);
   }
@@ -320,6 +314,17 @@ class ApiService {
       method: "POST",
       body: JSON.stringify({ reason }),
     });
+  }
+
+  async createSalesReturn(data: SalesReturnCreateRequest): Promise<SalesReturn> {
+    return this.request("/invoices/returns", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getInvoiceReturns(invoiceId: number): Promise<SalesReturn[]> {
+    return this.request(`/invoices/${invoiceId}/returns`);
   }
 
   // --- Purchases & Suppliers ---
@@ -496,10 +501,7 @@ class ApiService {
     if (startDate) q.append("start_date", startDate);
     if (endDate) q.append("end_date", endDate);
     const qs = q.toString() ? `?${q.toString()}` : "";
-    const url = `${API_BASE_URL}/analytics/gstr1-export/csv${qs}`;
-    const headers = this.getHeaders();
-    const resp = await fetch(url, { headers });
-    if (!resp.ok) throw new Error("Failed to download GSTR-1 CSV");
+    const resp = await this.rawFetch(`/analytics/gstr1-export/csv${qs}`, { method: "GET" }, false);
     const blob = await resp.blob();
     const downloadUrl = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -668,26 +670,17 @@ class ApiService {
     },
     signal?: AbortSignal
   ): Promise<AIChatResponse> {
-    const url = `${API_BASE_URL}/ai/chat/stream`;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: this.getHeaders(),
-      body: JSON.stringify(payload),
-      signal,
-    });
-
-    if (response.status === 401) {
-      localStorage.removeItem("smartstock_token");
-      window.dispatchEvent(new Event("auth:logout"));
-      throw new Error("Session expired. Please log in again.");
-    }
-    if (!response.ok || !response.body) {
-      let detail = `Streaming request failed (${response.status})`;
-      try {
-        const err = await response.json();
-        if (err.detail) detail = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
-      } catch {}
-      throw new Error(detail);
+    const response = await this.rawFetch(
+      "/ai/chat/stream",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        signal,
+      },
+      true
+    );
+    if (!response.body) {
+      throw new Error(`Streaming request failed (${response.status})`);
     }
 
     const reader = response.body.getReader();
@@ -820,29 +813,11 @@ class ApiService {
     if (conversationId) {
       formData.append("conversation_id", String(conversationId));
     }
-    const token = localStorage.getItem("smartstock_token");
-    const businessId = localStorage.getItem("smartstock_active_business_id");
-    const res = await fetch(`${API_BASE_URL}/ai/documents/upload`, {
-      method: "POST",
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(businessId ? { "X-Business-ID": businessId } : {}),
-      },
-      body: formData,
-    });
-    if (res.status === 401) {
-      localStorage.removeItem("smartstock_token");
-      window.dispatchEvent(new Event("auth:logout"));
-      throw new Error("Session expired. Please log in again.");
-    }
-    if (!res.ok) {
-      let detail = `Failed to upload document (${res.status})`;
-      try {
-        const err = await res.json();
-        if (err.detail) detail = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
-      } catch {}
-      throw new Error(detail);
-    }
+    const res = await this.rawFetch(
+      "/ai/documents/upload",
+      { method: "POST", body: formData },
+      false
+    );
     return res.json();
   }
 
@@ -976,15 +951,7 @@ class ApiService {
     if (params?.high_risk_only) q.append("high_risk_only", "true");
     const qs = q.toString() ? `?${q.toString()}` : "";
 
-    const token = localStorage.getItem("smartstock_token");
-    const bizId = localStorage.getItem("smartstock_active_business_id");
-    const res = await fetch(`${API_BASE_URL}/audit/export/csv${qs}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "X-Business-ID": bizId || "",
-      },
-    });
-    if (!res.ok) throw new Error("Failed to export audit logs");
+    const res = await this.rawFetch(`/audit/export/csv${qs}`, { method: "GET" }, false);
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");

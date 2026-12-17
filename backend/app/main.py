@@ -1,10 +1,13 @@
 import asyncio
 from contextlib import asynccontextmanager
+import logging
 import os
 import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
 
 from app.config import resolve_environment, settings, validate_runtime_security
 from app.database import Base, SessionLocal, engine, ensure_tables_initialized
@@ -41,20 +44,28 @@ from app.smartstock_ai.monitoring.proactive_engine import run_proactive_scan
 # Schema initialization / governance verification runs on application startup lifecycle
 
 
+def _run_proactive_monitor_tick() -> None:
+    db = SessionLocal()
+    try:
+        businesses_list = db.query(Business).filter(Business.is_active == True).all()
+        for biz in businesses_list:
+            try:
+                run_proactive_scan(db, biz.id, force=False)
+            except Exception:
+                db.rollback()
+                logger.exception("Proactive scan failed for business_id=%s", biz.id)
+    finally:
+        db.close()
+
+
 async def _proactive_monitor_loop():
     """Periodic background health evaluator for active workspaces."""
     interval = max(60, settings.AI_PROACTIVE_SCAN_INTERVAL_SEC)
     while True:
         try:
-            db = SessionLocal()
-            try:
-                businesses_list = db.query(Business).filter(Business.is_active == True).all()
-                for biz in businesses_list:
-                    run_proactive_scan(db, biz.id, force=False)
-            finally:
-                db.close()
+            await asyncio.to_thread(_run_proactive_monitor_tick)
         except Exception:
-            pass
+            logger.exception("Unhandled error in proactive monitor loop")
         await asyncio.sleep(interval)
 
 
@@ -83,12 +94,14 @@ async def lifespan(app: FastAPI):
 
 validate_runtime_security(check_cors=True)
 
+_is_prod = resolve_environment() == "production"
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     description="SmartStock — Intelligent Inventory, Billing, Sales Analytics & Business Decision Platform for Independent Retailers in India.",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
     lifespan=lifespan,
 )
 

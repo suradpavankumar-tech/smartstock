@@ -1,10 +1,13 @@
 import json
+import logging
 import math
 import uuid
 from datetime import date
 from typing import Any, Dict, List, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.dependencies import TenantContext, record_audit_log
 from app.models.ai import AIApproval, AIDocument, AIWorkflow, utc_now
@@ -495,6 +498,91 @@ def _require_finite_float(value: Any, field_name: str) -> float:
     return parsed
 
 
+_ALLOWED_EXPENSE_PAYMENT_METHODS = frozenset({
+    "CASH",
+    "UPI",
+    "CARD",
+    "BANK_TRANSFER",
+    "NEFT",
+    "IMPS",
+    "CHEQUE",
+    "OTHER",
+})
+
+_EDITABLE_FIELDS_BY_ACTION: Dict[str, frozenset[str]] = {
+    "CREATE_PURCHASE_ORDER": frozenset({"items", "notes"}),
+    "ADJUST_STOCK": frozenset({"quantity_delta", "reason", "movement_type"}),
+    "UPDATE_PRODUCT_PRICE": frozenset({"new_selling_price", "new_purchase_cost"}),
+    "RECORD_EXPENSE": frozenset({"title", "amount", "category", "payment_method", "expense_date", "notes"}),
+    "RECORD_KHATA_PAYMENT": frozenset({"amount", "payment_method", "note"}),
+    "IMPORT_DOCUMENT_ITEMS": frozenset({"items"}),
+    "ENABLE_WORKFLOW": frozenset(),
+}
+
+
+def _merge_whitelisted_edits(
+    action_type: str,
+    orig_payload: Dict[str, Any],
+    edited_payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    allowed_fields = _EDITABLE_FIELDS_BY_ACTION.get(action_type)
+    if allowed_fields is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported approval action type: {action_type}",
+        )
+    disallowed = sorted(set(edited_payload.keys()) - allowed_fields)
+    if disallowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Field(s) {disallowed} cannot be modified in {action_type} approval",
+        )
+
+    merged = dict(orig_payload)
+    for k, v in edited_payload.items():
+        if k == "items" and action_type in ("CREATE_PURCHASE_ORDER", "IMPORT_DOCUMENT_ITEMS"):
+            if not isinstance(v, list) or not v:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Edited items must be a non-empty list",
+                )
+            orig_items = orig_payload.get("items") or []
+            orig_by_pid: Dict[int, Dict[str, Any]] = {}
+            for oi in orig_items:
+                if isinstance(oi, dict) and oi.get("product_id") is not None:
+                    orig_by_pid[int(oi["product_id"])] = oi
+            allowed_item_keys = (
+                {"product_id", "quantity_ordered", "unit_cost", "tax_rate_percent"}
+                if action_type == "CREATE_PURCHASE_ORDER"
+                else {"product_id", "quantity", "unit_cost"}
+            )
+            sanitized_items: List[Dict[str, Any]] = []
+            for it in v:
+                if not isinstance(it, dict):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Each item must be an object")
+                extra_item_keys = sorted(set(it.keys()) - allowed_item_keys)
+                if extra_item_keys:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Item field(s) {extra_item_keys} cannot be modified",
+                    )
+                pid = _require_int(it.get("product_id"), "product_id")
+                if pid not in orig_by_pid:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Cannot mutate or inject product_id {pid} outside the approved draft",
+                    )
+                merged_item = dict(orig_by_pid[pid])
+                for ik, iv in it.items():
+                    if ik != "product_id":
+                        merged_item[ik] = iv
+                sanitized_items.append(merged_item)
+            merged["items"] = sanitized_items
+        else:
+            merged[k] = v
+    return merged
+
+
 def _prepare_and_validate_payload(
     action_type: str,
     payload_json: Optional[str],
@@ -507,7 +595,7 @@ def _prepare_and_validate_payload(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="edited_payload must be an object",
             )
-        payload = {**payload, **edited_payload}
+        payload = _merge_whitelisted_edits(action_type, payload, edited_payload)
 
     if action_type == "CREATE_PURCHASE_ORDER":
         items = payload.get("items")
@@ -546,10 +634,27 @@ def _prepare_and_validate_payload(
 
     elif action_type == "RECORD_EXPENSE":
         title = str(payload.get("title") or "").strip()
-        if not title:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Expense title is required")
+        if len(title) < 2:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Expense title must be at least 2 characters")
         if _require_finite_float(payload.get("amount"), "amount") <= 0:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Expense amount must be positive")
+        raw_cat = str(payload.get("category") or "OTHER").strip().upper()
+        try:
+            ExpenseCategoryEnum(raw_cat)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid expense category '{raw_cat}'")
+        payload["category"] = raw_cat
+        raw_pm = str(payload.get("payment_method") or "CASH").strip().upper()
+        if raw_pm not in _ALLOWED_EXPENSE_PAYMENT_METHODS:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid payment_method '{raw_pm}'")
+        payload["payment_method"] = raw_pm
+        raw_dt = payload.get("expense_date")
+        if raw_dt is not None and str(raw_dt).strip() != "":
+            try:
+                parsed_dt = date.fromisoformat(str(raw_dt).strip())
+            except ValueError:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="expense_date must be YYYY-MM-DD")
+            payload["expense_date"] = parsed_dt.isoformat()
 
     elif action_type == "RECORD_KHATA_PAYMENT":
         _require_int(payload.get("customer_id"), "customer_id")
@@ -942,8 +1047,11 @@ def execute_approved_action(
                     AIApproval.id == approval_id,
                     AIApproval.business_id == ctx.business.id,
                 )
+                .with_for_update()
                 .first()
             )
+            if not locked_appr:
+                raise HTTPException(status_code=404, detail="Approval request not found")
             locked_appr.payload_json = json.dumps(effective_payload, default=str)
             locked_appr.status = "EXECUTED"
             locked_appr.approved_by_user_id = ctx.user.id
@@ -971,6 +1079,7 @@ def execute_approved_action(
             db.rollback()
             raise
         except Exception as exc:
+            logger.exception("AI approval %s (%s) execution failed unexpectedly", approval_id, action_type)
             db.rollback()
             try:
                 failed_appr = (
@@ -984,7 +1093,7 @@ def execute_approved_action(
                 if failed_appr and failed_appr.status != "EXECUTED":
                     failed_appr.status = "FAILED"
                     failed_appr.approved_by_user_id = ctx.user.id
-                    failed_appr.decision_note = f"Execution failed: {str(exc)[:400]}"
+                    failed_appr.decision_note = "Execution failed due to an unexpected internal processing error."
                     failed_appr.decided_at = utc_now()
                     record_audit_log(
                         db=db,
@@ -993,13 +1102,16 @@ def execute_approved_action(
                         action=f"AI_FAILED_{action_type}",
                         entity_type="ai_approval",
                         entity_id=str(approval_id),
-                        details={"idempotency_key": key, "error": str(exc)[:300]},
+                        details={"idempotency_key": key, "error_type": type(exc).__name__},
                         commit=False,
                     )
                     db.commit()
             except Exception:
                 db.rollback()
-            raise HTTPException(status_code=400, detail=f"Execution failed safely: {exc}")
+            raise HTTPException(
+                status_code=400,
+                detail="Execution failed safely. Please review the draft inputs and retry.",
+            )
 
 
 def reject_approval_action(

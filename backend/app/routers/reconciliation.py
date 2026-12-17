@@ -21,7 +21,7 @@ from app.schemas.reconciliation import (
     ReconciliationItemOut
 )
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, sqlite_write_guard
+from app.services.inventory_service import add_batch_stock, deduct_batches_fefo, persist_deferred_anomaly_alert, sqlite_write_guard
 
 router = APIRouter(prefix="/reconciliation", tags=["Stock Reconciliation"])
 
@@ -63,7 +63,7 @@ def start_reconciliation_session(
 
 @router.get("/sessions", response_model=List[ReconciliationSessionOut])
 def list_reconciliation_sessions(
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     sessions = db.query(StockReconciliationSession).filter(
@@ -82,7 +82,7 @@ def list_reconciliation_sessions(
 @router.get("/sessions/{session_id}", response_model=ReconciliationDetailOut)
 def get_session_detail(
     session_id: int,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     s = db.query(StockReconciliationSession).filter(
@@ -263,8 +263,9 @@ def approve_and_finalize_session(
             s.completed_at = datetime.utcnow()
             db.commit()
             db.refresh(s)
-        except Exception:
+        except Exception as exc:
             db.rollback()
+            persist_deferred_anomaly_alert(db, exc)
             raise
 
     record_audit_log(

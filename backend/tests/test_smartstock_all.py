@@ -164,9 +164,9 @@ def test_billing_pos_and_inventory_deduction(client: TestClient):
     assert inv_data["invoice_number"].startswith("INV-")
     assert inv_data["subtotal"] == 550.0  # 5 * 110
     assert inv_data["discount_amount"] == 10.0
-    # taxable: 540.0, 5% tax = 27.5 (or line tax), total = 567.5
-    assert inv_data["tax_amount"] == 27.5
-    assert inv_data["total_amount"] == 567.5
+    # taxable after invoice discount: 540.0, 5% tax = 27.0, total = 567.0
+    assert inv_data["tax_amount"] == 27.0
+    assert inv_data["total_amount"] == 567.0
 
     # Verify inventory was deducted: 100 - 5 = 95
     p_check = client.get(f"/api/v1/products/{prod_id}", headers=headers).json()

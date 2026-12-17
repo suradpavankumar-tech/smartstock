@@ -23,10 +23,12 @@ from app.models.invoice import (
 from app.models.product import Product
 from app.schemas.invoice import InvoiceCreate, SalesReturnCreate
 from app.services.inventory_service import (
+    _persist_or_defer_negative_stock_alert,
     add_batch_stock,
     deduct_batches_fefo,
     ensure_opening_batch_consistency,
     get_stock_breakdown_map,
+    persist_deferred_anomaly_alert,
     sqlite_write_guard,
 )
 
@@ -38,6 +40,7 @@ def _generate_yearly_doc_number(db: Session, model_cls, col_attr, prefix_code: s
         db.query(model_cls)
         .filter(model_cls.business_id == business_id, col_attr.like(f"{prefix}%"))
         .order_by(model_cls.id.desc())
+        .with_for_update()
         .first()
     )
     if not last_row:
@@ -54,6 +57,23 @@ def generate_invoice_number(db: Session, business_id: int) -> str:
     return _generate_yearly_doc_number(db, Invoice, Invoice.invoice_number, "INV", business_id)
 
 
+def _check_existing_invoice_idempotency(
+    db: Session,
+    business_id: int,
+    clean_key: Optional[str],
+) -> Optional[Invoice]:
+    if not clean_key:
+        return None
+    return (
+        db.query(Invoice)
+        .filter(
+            Invoice.business_id == business_id,
+            Invoice.idempotency_key == clean_key,
+        )
+        .first()
+    )
+
+
 def create_sale_invoice(
     db: Session,
     business_id: int,
@@ -61,20 +81,75 @@ def create_sale_invoice(
     data: InvoiceCreate,
     tax_mode: TaxModeEnum = TaxModeEnum.REGULAR_GST,
 ) -> Invoice:
+    clean_key = (data.idempotency_key or "").strip() or None
+    if clean_key and len(clean_key) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="idempotency_key exceeds maximum length of 100 characters",
+        )
+
     with sqlite_write_guard(db):
-        try:
+        for attempt in range(5):
+            try:
+                return _create_sale_invoice_once(
+                    db=db,
+                    business_id=business_id,
+                    user_id=user_id,
+                    data=data,
+                    tax_mode=tax_mode,
+                    clean_key=clean_key,
+                )
+            except IntegrityError:
+                db.rollback()
+                if clean_key:
+                    existing = _check_existing_invoice_idempotency(db, business_id, clean_key)
+                    if existing:
+                        return existing
+                if attempt < 4:
+                    continue
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Invoice numbering conflict detected; please retry",
+                )
+            except Exception as exc:
+                db.rollback()
+                persist_deferred_anomaly_alert(db, exc)
+                raise
+
+
+def _create_sale_invoice_once(
+    *,
+    db: Session,
+    business_id: int,
+    user_id: int,
+    data: InvoiceCreate,
+    tax_mode: TaxModeEnum,
+    clean_key: Optional[str],
+) -> Invoice:
             # 1. Idempotency check under lock so concurrent retries converge cleanly
-            if data.idempotency_key:
-                existing = (
-                    db.query(Invoice)
-                    .filter(
-                        Invoice.business_id == business_id,
-                        Invoice.idempotency_key == data.idempotency_key,
+            existing = _check_existing_invoice_idempotency(db, business_id, clean_key)
+            if existing:
+                return existing
+
+            # Lock known Customer BEFORE Products/Invoices (standard Customer -> Invoice/Product order)
+            prelocked_customer: Optional[Customer] = None
+            if data.customer_id is not None:
+                if data.customer_id <= 0:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid customer_id: must be a positive integer",
                     )
+                prelocked_customer = (
+                    db.query(Customer)
+                    .filter(Customer.id == data.customer_id, Customer.business_id == business_id)
+                    .with_for_update()
                     .first()
                 )
-                if existing:
-                    return existing
+                if not prelocked_customer:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Customer not found in this business",
+                    )
 
             # 2. Aggregate requested qty per product and lock products in canonical ID order
             requested_by_product: Dict[int, float] = defaultdict(float)
@@ -112,59 +187,106 @@ def create_sale_invoice(
                 saleable_qty, expired_qty = breakdown.get(pid, (float(product.current_stock or 0.0), 0.0))
                 if saleable_qty + 1e-6 < total_req_qty:
                     if expired_qty > 0:
-                        raise HTTPException(
+                        exc = HTTPException(
                             status_code=status.HTTP_400_BAD_REQUEST,
                             detail=(
                                 f"Insufficient non-expired stock for '{product.name}'. "
                                 f"Saleable: {saleable_qty}, Expired: {expired_qty}, Requested: {total_req_qty}"
                             ),
                         )
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=(
-                            f"Insufficient stock for '{product.name}'. "
-                            f"Current: {product.current_stock}, Requested: {total_req_qty}"
+                    else:
+                        exc = HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=(
+                                f"Insufficient stock for '{product.name}'. "
+                                f"Current: {product.current_stock}, Requested: {total_req_qty}"
+                            ),
+                        )
+                    _persist_or_defer_negative_stock_alert(
+                        db=db,
+                        business_id=business_id,
+                        product_id=product.id,
+                        description=(
+                            f"Attempted to sell {total_req_qty} units of {product.name} with "
+                            f"saleable stock {saleable_qty} (expired: {expired_qty})"
                         ),
+                        exc=exc,
                     )
+                    raise exc
 
-            # 3. Validate & compute invoice totals
+            # 3. Validate & compute invoice totals (allocating invoice-level discount before GST)
             subtotal = 0.0
             total_tax = 0.0
             total_cost = 0.0
             line_discount_total = 0.0
-            invoice_items_to_create = []
+            prelim_items = []
 
             for item_in in data.items:
                 product = locked_products[item_in.product_id]
-                line_subtotal = round(item_in.quantity * item_in.unit_price, 2)
-                line_discount = round(min(line_subtotal, item_in.discount_amount), 2)
-                taxable_amount = line_subtotal - line_discount
-                tax_rate = product.tax_rate_percent if tax_mode == TaxModeEnum.REGULAR_GST else 0.0
-                line_tax = round((taxable_amount * tax_rate) / 100.0, 2)
-                line_total = taxable_amount + line_tax
-                line_cost = round(item_in.quantity * product.purchase_cost, 2)
+                line_subtotal = round(float(item_in.quantity) * float(item_in.unit_price), 2)
+                line_discount = round(min(line_subtotal, max(0.0, float(item_in.discount_amount or 0.0))), 2)
+                base_after_line = round(max(0.0, line_subtotal - line_discount), 2)
+                tax_rate = float(product.tax_rate_percent or 0.0) if tax_mode == TaxModeEnum.REGULAR_GST else 0.0
+                line_cost = round(float(item_in.quantity) * float(product.purchase_cost or 0.0), 2)
 
-                subtotal += line_subtotal
-                total_tax += line_tax
-                total_cost += line_cost
-                line_discount_total += line_discount
+                subtotal = round(subtotal + line_subtotal, 2)
+                total_cost = round(total_cost + line_cost, 2)
+                line_discount_total = round(line_discount_total + line_discount, 2)
 
-                invoice_items_to_create.append({
+                prelim_items.append({
                     "product": product,
-                    "quantity": item_in.quantity,
-                    "unit_price": item_in.unit_price,
-                    "unit_cost": product.purchase_cost,
-                    "discount_amount": line_discount,
+                    "quantity": float(item_in.quantity),
+                    "unit_price": float(item_in.unit_price),
+                    "unit_cost": float(product.purchase_cost or 0.0),
+                    "line_subtotal": line_subtotal,
+                    "line_discount": line_discount,
+                    "base_after_line": base_after_line,
                     "tax_rate_percent": tax_rate,
-                    "tax_amount": line_tax,
-                    "total_amount": line_total,
                     "total_cost": line_cost,
                 })
 
-            # 4. Overall discount & tax split (50% CGST, 50% SGST intra-state for Karnataka)
-            overall_discount = min(subtotal, data.discount_amount)
-            total_discount = min(subtotal, overall_discount + line_discount_total)
-            final_total = max(0.0, round(subtotal - total_discount + total_tax, 2))
+            # 4. Proportionally allocate overall invoice discount across line items before computing GST
+            net_after_line_discounts = round(max(0.0, subtotal - line_discount_total), 2)
+            overall_discount = round(min(net_after_line_discounts, max(0.0, float(data.discount_amount or 0.0))), 2)
+            total_discount = round(min(subtotal, overall_discount + line_discount_total), 2)
+
+            positive_indices = [idx for idx, it in enumerate(prelim_items) if it["base_after_line"] > 0]
+            remaining_extra_disc = overall_discount
+            invoice_items_to_create = []
+            final_total = 0.0
+
+            for idx, it in enumerate(prelim_items):
+                if overall_discount > 0 and net_after_line_discounts > 0 and idx in positive_indices:
+                    if idx == positive_indices[-1]:
+                        extra_disc = round(min(it["base_after_line"], remaining_extra_disc), 2)
+                    else:
+                        extra_disc = round(overall_discount * (it["base_after_line"] / net_after_line_discounts), 2)
+                        extra_disc = round(min(it["base_after_line"], min(remaining_extra_disc, extra_disc)), 2)
+                        remaining_extra_disc = round(remaining_extra_disc - extra_disc, 2)
+                else:
+                    extra_disc = 0.0
+
+                effective_line_discount = round(it["line_discount"] + extra_disc, 2)
+                taxable_amount = round(max(0.0, it["line_subtotal"] - effective_line_discount), 2)
+                line_tax = round((taxable_amount * it["tax_rate_percent"]) / 100.0, 2)
+                line_total = round(taxable_amount + line_tax, 2)
+
+                total_tax = round(total_tax + line_tax, 2)
+                final_total = round(final_total + line_total, 2)
+
+                invoice_items_to_create.append({
+                    "product": it["product"],
+                    "quantity": it["quantity"],
+                    "unit_price": it["unit_price"],
+                    "unit_cost": it["unit_cost"],
+                    "discount_amount": effective_line_discount,
+                    "tax_rate_percent": it["tax_rate_percent"],
+                    "tax_amount": line_tax,
+                    "total_amount": line_total,
+                    "total_cost": it["total_cost"],
+                })
+
+            final_total = max(0.0, round(final_total, 2))
             cgst = round(total_tax / 2.0, 2)
             sgst = round(total_tax - cgst, 2)
 
@@ -183,24 +305,8 @@ def create_sale_invoice(
 
             # 5. Resolve or auto-register Customer & Khata balance
             customer_id = data.customer_id
-            customer = None
-            if customer_id is not None:
-                if customer_id <= 0:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid customer_id: must be a positive integer",
-                    )
-                customer = (
-                    db.query(Customer)
-                    .filter(Customer.id == customer_id, Customer.business_id == business_id)
-                    .with_for_update()
-                    .first()
-                )
-                if not customer:
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="Customer not found in this business",
-                    )
+            customer = prelocked_customer
+            if customer is not None:
                 customer_id = customer.id
             elif (data.customer_phone and data.customer_phone.strip()) or (data.customer_name and data.customer_name.strip()):
                 clean_phone = data.customer_phone.strip() if data.customer_phone else None
@@ -269,7 +375,7 @@ def create_sale_invoice(
                 payment_method=data.payment_method,
                 payment_status=payment_status,
                 status=InvoiceStatusEnum.COMPLETED,
-                idempotency_key=data.idempotency_key,
+                idempotency_key=clean_key,
                 notes=data.notes,
                 created_at=datetime.utcnow(),
             )
@@ -324,9 +430,6 @@ def create_sale_invoice(
             db.commit()
             db.refresh(invoice)
             return invoice
-        except Exception:
-            db.rollback()
-            raise
 
 
 def _settle_item_allocations_reverse(
@@ -443,6 +546,21 @@ def cancel_sale_invoice(
 ) -> Invoice:
     with sqlite_write_guard(db):
         try:
+            # Standardize lock acquisition order: Customer -> Invoice to match Khata services
+            cust_meta = (
+                db.query(Invoice.customer_id)
+                .filter(Invoice.id == invoice_id, Invoice.business_id == business_id)
+                .first()
+            )
+            cust: Optional[Customer] = None
+            if cust_meta and cust_meta.customer_id:
+                cust = (
+                    db.query(Customer)
+                    .filter(Customer.id == cust_meta.customer_id, Customer.business_id == business_id)
+                    .with_for_update()
+                    .first()
+                )
+
             invoice = (
                 db.query(Invoice)
                 .filter(Invoice.id == invoice_id, Invoice.business_id == business_id)
@@ -452,6 +570,13 @@ def cancel_sale_invoice(
 
             if not invoice:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+            if invoice.customer_id and (cust is None or cust.id != invoice.customer_id):
+                cust = (
+                    db.query(Customer)
+                    .filter(Customer.id == invoice.customer_id, Customer.business_id == business_id)
+                    .with_for_update()
+                    .first()
+                )
             if invoice.status == InvoiceStatusEnum.CANCELLED:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invoice is already cancelled")
             if invoice.status == InvoiceStatusEnum.REFUNDED:
@@ -540,14 +665,8 @@ def cancel_sale_invoice(
             if invoice.payment_method == PaymentMethodEnum.CREDIT or (invoice.credit_amount or 0.0) > 0:
                 invoice.payment_status = "CANCELLED"
 
-            # Reverse remaining open Khata credit due cleanly
+            # Reverse remaining open Khata credit due cleanly (using pre-locked Customer)
             if invoice.payment_method == PaymentMethodEnum.CREDIT and invoice.customer_id:
-                cust = (
-                    db.query(Customer)
-                    .filter(Customer.id == invoice.customer_id, Customer.business_id == business_id)
-                    .with_for_update()
-                    .first()
-                )
                 if cust:
                     reversal = (
                         float(invoice.credit_amount)
@@ -629,11 +748,72 @@ def create_sales_return(
     clean_key = (data.idempotency_key or "").strip() or None
 
     with sqlite_write_guard(db):
-        try:
+        for attempt in range(3):
+            try:
+                return _create_sales_return_once(
+                    db=db,
+                    business_id=business_id,
+                    user_id=user_id,
+                    data=data,
+                    clean_key=clean_key,
+                )
+            except IntegrityError:
+                db.rollback()
+                if clean_key:
+                    existing = (
+                        db.query(SalesReturn)
+                        .filter(
+                            SalesReturn.business_id == business_id,
+                            SalesReturn.idempotency_key == clean_key,
+                        )
+                        .first()
+                    )
+                    if existing:
+                        if existing.invoice_id != data.invoice_id:
+                            raise HTTPException(
+                                status_code=status.HTTP_409_CONFLICT,
+                                detail="Idempotency key already used for a different invoice return",
+                            )
+                        return existing
+                if attempt < 2:
+                    continue
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Sales return numbering conflict detected; please retry",
+                )
+            except Exception as exc:
+                db.rollback()
+                persist_deferred_anomaly_alert(db, exc)
+                raise
+
+
+def _create_sales_return_once(
+    *,
+    db: Session,
+    business_id: int,
+    user_id: int,
+    data: SalesReturnCreate,
+    clean_key: Optional[str],
+) -> SalesReturn:
             # 1. Pre-check idempotency before status validation so full-return retries still replay 200
             replay = _check_existing_return_idempotency(db, business_id, data.invoice_id, clean_key)
             if replay is not None:
                 return replay
+
+            # Standardize lock order: Customer -> Invoice
+            cust_meta = (
+                db.query(Invoice.customer_id)
+                .filter(Invoice.id == data.invoice_id, Invoice.business_id == business_id)
+                .first()
+            )
+            cust: Optional[Customer] = None
+            if cust_meta and cust_meta.customer_id:
+                cust = (
+                    db.query(Customer)
+                    .filter(Customer.id == cust_meta.customer_id, Customer.business_id == business_id)
+                    .with_for_update()
+                    .first()
+                )
 
             # 2. Lock invoice so concurrent return attempts serialize per invoice
             invoice = (
@@ -644,6 +824,13 @@ def create_sales_return(
             )
             if not invoice:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+            if invoice.customer_id and (cust is None or cust.id != invoice.customer_id):
+                cust = (
+                    db.query(Customer)
+                    .filter(Customer.id == invoice.customer_id, Customer.business_id == business_id)
+                    .with_for_update()
+                    .first()
+                )
 
             # Re-check idempotency after acquiring Invoice lock
             replay = _check_existing_return_idempotency(db, business_id, data.invoice_id, clean_key)
@@ -757,12 +944,6 @@ def create_sales_return(
             sales_return.refund_amount = total_refund
 
             if invoice.credit_amount and invoice.credit_amount > 0 and invoice.customer_id:
-                cust = (
-                    db.query(Customer)
-                    .filter(Customer.id == invoice.customer_id, Customer.business_id == business_id)
-                    .with_for_update()
-                    .first()
-                )
                 credit_reduction = round(min(float(invoice.credit_amount), total_refund), 2)
                 invoice.credit_amount = round(max(0.0, float(invoice.credit_amount) - credit_reduction), 2)
                 if cust:
@@ -783,25 +964,3 @@ def create_sales_return(
             db.commit()
             db.refresh(sales_return)
             return sales_return
-        except IntegrityError:
-            db.rollback()
-            if clean_key:
-                existing = (
-                    db.query(SalesReturn)
-                    .filter(
-                        SalesReturn.business_id == business_id,
-                        SalesReturn.idempotency_key == clean_key,
-                    )
-                    .first()
-                )
-                if existing:
-                    if existing.invoice_id != data.invoice_id:
-                        raise HTTPException(
-                            status_code=status.HTTP_409_CONFLICT,
-                            detail="Idempotency key already used for a different invoice return",
-                        )
-                    return existing
-            raise
-        except Exception:
-            db.rollback()
-            raise

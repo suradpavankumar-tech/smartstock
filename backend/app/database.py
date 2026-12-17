@@ -2,6 +2,7 @@ import os
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.pool import NullPool
 from app.config import resolve_environment, settings
 
 database_url = settings.DATABASE_URL
@@ -28,20 +29,27 @@ if is_sqlite:
         cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
 else:
-    engine = create_engine(
-        database_url,
-        pool_pre_ping=True,
-        pool_recycle=300,
-        pool_size=5,
-        max_overflow=5,
-    )
+    if settings.IS_SERVERLESS:
+        engine = create_engine(
+            database_url,
+            poolclass=NullPool,
+            pool_pre_ping=True,
+        )
+    else:
+        engine = create_engine(
+            database_url,
+            pool_pre_ping=True,
+            pool_recycle=300,
+            pool_size=5,
+            max_overflow=5,
+        )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
 
 
-REQUIRED_ALEMBIC_REVISION = "006_wp07_p0_security_hardening"
+REQUIRED_ALEMBIC_REVISION = "007_p0_hardening_and_constraints"
 REQUIRED_GOVERNANCE_TABLES = (
     "alembic_version",
     "businesses",

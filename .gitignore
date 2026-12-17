@@ -46,6 +46,8 @@ data/
 .env
 .env.local
 .env.*.local
+.env*
+!.env.example
 
 # IDE
 .vscode/
@@ -65,6 +67,3 @@ htmlcov/
 # Vercel
 .vercel/
 .vercel
-
-.vercel
-.env*

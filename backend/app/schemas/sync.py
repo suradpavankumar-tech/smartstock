@@ -1,15 +1,22 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List, Any
 from datetime import datetime
 
+MAX_SYNC_BATCH_ITEMS = 100
+
+
 class OfflineQueueItem(BaseModel):
-    client_uuid: str
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    client_uuid: str = Field(..., min_length=1, max_length=120)
     action_type: str  # CREATE_INVOICE, RECORD_EXPENSE, STOCK_CHECK
     payload: dict
     created_at_client: datetime
 
 class SyncPushRequest(BaseModel):
-    items: List[OfflineQueueItem]
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    items: List[OfflineQueueItem] = Field(..., max_length=MAX_SYNC_BATCH_ITEMS)
 
 class SyncItemResult(BaseModel):
     client_uuid: str

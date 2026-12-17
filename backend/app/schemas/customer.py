@@ -3,6 +3,8 @@ from typing import List, Optional
 from datetime import datetime
 
 class CustomerCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     name: str = Field(..., min_length=2)
     phone: Optional[str] = None
     email: Optional[EmailStr] = None
@@ -22,7 +24,6 @@ class CustomerUpdate(BaseModel):
     email: Optional[EmailStr] = None
     address: Optional[str] = None
     gstin: Optional[str] = None
-    outstanding_balance: Optional[float] = None
 
     @field_validator("email", mode="before")
     @classmethod
@@ -36,6 +37,8 @@ class KhataAllocationInput(BaseModel):
     amount: float = Field(..., gt=0, allow_inf_nan=False)
 
 class KhataPayment(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     amount: float = Field(..., gt=0, allow_inf_nan=False)
     payment_method: str = "CASH"
     note: Optional[str] = None

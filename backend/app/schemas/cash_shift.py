@@ -1,15 +1,19 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CashShiftOpen(BaseModel):
-    opening_float: float = Field(..., ge=0)
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    opening_float: float = Field(..., ge=0, allow_inf_nan=False)
 
 
 class CashShiftClose(BaseModel):
-    counted_cash: float = Field(..., ge=0)
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    counted_cash: float = Field(..., ge=0, allow_inf_nan=False)
 
 
 class CashShiftOut(BaseModel):

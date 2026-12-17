@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ShoppingCart,
   Package,
+  Layers,
   ClipboardList,
   Receipt,
   BookOpen,
@@ -113,6 +114,14 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
           icon: Package,
           roles: ["OWNER", "MANAGER", "CASHIER"],
           description: isKn ? "ಉತ್ಪನ್ನಗಳು ಮತ್ತು ಬೆಲೆ ಪಟ್ಟಿ" : "SKUs, barcode tags & price book",
+        },
+        {
+          key: "categories",
+          labelKey: "navCategories",
+          defaultLabel: "Categories & Aisles",
+          icon: Layers,
+          roles: ["OWNER", "MANAGER", "CASHIER"],
+          description: isKn ? "ಉತ್ಪನ್ನ ವರ್ಗಗಳು ಮತ್ತು ವಿಭಾಗಗಳು" : "Aisle sections & tax groups",
         },
         {
           key: "inventory",

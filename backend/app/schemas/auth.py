@@ -1,7 +1,16 @@
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List
 from app.models.business import RoleEnum
+
+
+def validate_password_policy(v: str) -> str:
+    if len(v) < 8:
+        raise ValueError("Password must be at least 8 characters long")
+    if len(v.encode("utf-8")) > 72:
+        raise ValueError("Password must not exceed 72 UTF-8 bytes")
+    return v
+
 
 class Token(BaseModel):
     access_token: str
@@ -20,7 +29,7 @@ class TokenPayload(BaseModel):
 
 class UserRegister(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8)
     full_name: str = Field(..., min_length=2)
     phone: Optional[str] = None
     business_name: str = Field(..., min_length=2)
@@ -28,6 +37,11 @@ class UserRegister(BaseModel):
     city: str = "Haveri"
     district: str = "Haveri"
     state: str = "Karnataka"
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, v: str) -> str:
+        return validate_password_policy(v)
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -39,6 +53,11 @@ class SwitchBusinessRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str = Field(..., min_length=8)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password(cls, v: str) -> str:
+        return validate_password_policy(v)
 
 class ChangePasswordResponse(BaseModel):
     message: str
@@ -56,7 +75,14 @@ class InvitationPreviewOut(BaseModel):
 class InvitationAcceptRequest(BaseModel):
     token: str = Field(..., min_length=16)
     full_name: Optional[str] = None
-    password: Optional[str] = None
+    password: Optional[str] = Field(default=None, min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def check_optional_password(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_password_policy(v)
 
 class UserOut(BaseModel):
     id: int

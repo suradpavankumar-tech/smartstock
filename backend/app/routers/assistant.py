@@ -17,5 +17,6 @@ def ask_business_assistant(
     return answer_business_question(
         db=db,
         business_id=ctx.business.id,
-        query=req.query
+        query=req.query,
+        role=ctx.membership.role.value,
     )

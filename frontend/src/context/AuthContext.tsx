@@ -38,10 +38,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [businesses, setBusinesses] = useState<BusinessSummary[]>([]);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem("smartstock_token"));
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const fetchedTokenRef = React.useRef<string | null>(null);
 
-  const refreshProfile = async () => {
+  const refreshProfile = async (expectedToken?: string) => {
+    const activeToken = expectedToken ?? localStorage.getItem("smartstock_token");
+    if (!activeToken) {
+      setIsLoading(false);
+      return;
+    }
     try {
       const data = await api.getMe();
+      fetchedTokenRef.current = activeToken;
       setUser(data.user);
       setBusinesses(data.businesses);
       // If active business already saved, verify it's still accessible
@@ -58,9 +65,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCurrentBusiness(data.current_business);
         localStorage.setItem("smartstock_active_business_id", data.current_business.id.toString());
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load user profile:", err);
-      logout();
+      const tokenCleared = !localStorage.getItem("smartstock_token");
+      const isUnauthorized =
+        tokenCleared ||
+        (err instanceof Error && err.message.includes("Session expired"));
+      if (isUnauthorized) {
+        logout();
+      }
     } finally {
       setIsLoading(false);
     }
@@ -68,8 +81,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (token) {
-      refreshProfile();
+      if (fetchedTokenRef.current !== token) {
+        void refreshProfile(token);
+      } else {
+        setIsLoading(false);
+      }
     } else {
+      fetchedTokenRef.current = null;
       setIsLoading(false);
     }
 
@@ -85,7 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem("smartstock_active_business_id", res.business_id.toString());
     }
     setToken(res.access_token);
-    await refreshProfile();
+    await refreshProfile(res.access_token);
   };
 
   const register = async (data: any) => {
@@ -95,7 +113,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem("smartstock_active_business_id", res.business_id.toString());
     }
     setToken(res.access_token);
-    await refreshProfile();
+    await refreshProfile(res.access_token);
   };
 
   const acceptInvitation = async (data: { token: string; full_name?: string; password?: string }) => {
@@ -105,7 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem("smartstock_active_business_id", res.business_id.toString());
     }
     setToken(res.access_token);
-    await refreshProfile();
+    await refreshProfile(res.access_token);
   };
 
   const switchBusiness = async (businessId: number) => {
@@ -113,10 +131,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem("smartstock_token", res.access_token);
     localStorage.setItem("smartstock_active_business_id", res.business_id.toString());
     setToken(res.access_token);
-    await refreshProfile();
+    await refreshProfile(res.access_token);
   };
 
   const logout = () => {
+    fetchedTokenRef.current = null;
     localStorage.removeItem("smartstock_token");
     localStorage.removeItem("smartstock_active_business_id");
     setToken(null);

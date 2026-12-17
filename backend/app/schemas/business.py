@@ -1,7 +1,8 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from app.models.business import RoleEnum, TaxModeEnum
+from app.schemas.auth import validate_password_policy
 
 class BusinessCreate(BaseModel):
     name: str
@@ -89,6 +90,11 @@ class StaffUpdate(BaseModel):
 
 class StaffPasswordReset(BaseModel):
     new_password: str = Field(..., min_length=8)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password(cls, v: str) -> str:
+        return validate_password_policy(v)
 
 class MembershipOut(BaseModel):
     id: int

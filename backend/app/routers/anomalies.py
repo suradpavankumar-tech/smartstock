@@ -15,7 +15,7 @@ router = APIRouter(prefix="/anomalies", tags=["Unusual Activity & Anomalies"])
 @router.get("/", response_model=List[AnomalyOut])
 def list_anomaly_alerts(
     status_filter: Optional[AnomalyStatusEnum] = None,
-    ctx: TenantContext = Depends(get_tenant_context),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
     query = db.query(AnomalyAlert).filter(AnomalyAlert.business_id == ctx.business.id)

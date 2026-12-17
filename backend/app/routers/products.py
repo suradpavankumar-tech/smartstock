@@ -18,6 +18,34 @@ from app.services.inventory_service import add_batch_stock, get_stock_breakdown_
 router = APIRouter(prefix="/products", tags=["Products & Catalogue"])
 
 
+def _validate_product_relations(
+    db: Session,
+    business_id: int,
+    category_id: Optional[int],
+    supplier_id: Optional[int],
+) -> None:
+    if category_id is not None:
+        cat = db.query(Category.id).filter(
+            Category.id == category_id,
+            Category.business_id == business_id,
+        ).first()
+        if not cat:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Category not found in active business",
+            )
+    if supplier_id is not None:
+        sup = db.query(Supplier.id).filter(
+            Supplier.id == supplier_id,
+            Supplier.business_id == business_id,
+        ).first()
+        if not sup:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Supplier not found in active business",
+            )
+
+
 def _serialize_product_out(
     product: Product,
     breakdown: Optional[dict] = None,
@@ -106,6 +134,8 @@ def create_product(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Product with barcode '{data.barcode}' already exists ({dup_bc.name})"
             )
+
+    _validate_product_relations(db, ctx.business.id, data.category_id, data.supplier_id)
 
     product = Product(
         business_id=ctx.business.id,
@@ -227,7 +257,15 @@ def update_product(
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
-    for k, v in data.dict(exclude_unset=True).items():
+    updates = data.dict(exclude_unset=True)
+    _validate_product_relations(
+        db,
+        ctx.business.id,
+        updates.get("category_id") if "category_id" in updates else None,
+        updates.get("supplier_id") if "supplier_id" in updates else None,
+    )
+
+    for k, v in updates.items():
         setattr(product, k, v)
     db.commit()
     db.refresh(product)

@@ -34,7 +34,7 @@ def generate_po_number(db: Session, business_id: int) -> str:
     last_po = db.query(PurchaseOrder).filter(
         PurchaseOrder.business_id == business_id,
         PurchaseOrder.po_number.like(f"{prefix}%")
-    ).order_by(PurchaseOrder.id.desc()).first()
+    ).order_by(PurchaseOrder.id.desc()).with_for_update().first()
 
     if not last_po:
         return f"{prefix}00001"
@@ -52,90 +52,102 @@ def create_purchase_order(
     data: POCreate,
     commit: bool = True,
 ) -> PurchaseOrder:
+    max_attempts = 5 if commit else 1
     with sqlite_write_guard(db):
-        try:
-            supplier = db.query(Supplier).filter(
-                Supplier.id == data.supplier_id,
-                Supplier.business_id == business_id
-            ).first()
-            if not supplier:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
-
-            subtotal = 0.0
-            tax_total = 0.0
-            po_items_to_create = []
-
-            for item_in in data.items:
-                product = db.query(Product).filter(
-                    Product.id == item_in.product_id,
-                    Product.business_id == business_id
+        for attempt in range(max_attempts):
+            try:
+                supplier = db.query(Supplier).filter(
+                    Supplier.id == data.supplier_id,
+                    Supplier.business_id == business_id
                 ).first()
-                if not product:
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail=f"Product ID {item_in.product_id} not found",
-                    )
+                if not supplier:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
 
-                line_subtotal = round(item_in.quantity_ordered * item_in.unit_cost, 2)
-                line_tax = round((line_subtotal * item_in.tax_rate_percent) / 100.0, 2)
-                line_total = line_subtotal + line_tax
+                subtotal = 0.0
+                tax_total = 0.0
+                po_items_to_create = []
 
-                subtotal += line_subtotal
-                tax_total += line_tax
+                for item_in in data.items:
+                    product = db.query(Product).filter(
+                        Product.id == item_in.product_id,
+                        Product.business_id == business_id
+                    ).first()
+                    if not product:
+                        raise HTTPException(
+                            status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f"Product ID {item_in.product_id} not found",
+                        )
 
-                po_items_to_create.append({
-                    "product_id": product.id,
-                    "quantity_ordered": item_in.quantity_ordered,
-                    "unit_cost": item_in.unit_cost,
-                    "tax_rate_percent": item_in.tax_rate_percent,
-                    "total_cost": line_total
-                })
+                    line_subtotal = round(item_in.quantity_ordered * item_in.unit_cost, 2)
+                    line_tax = round((line_subtotal * item_in.tax_rate_percent) / 100.0, 2)
+                    line_total = line_subtotal + line_tax
 
-            po_number = generate_po_number(db, business_id)
-            po = PurchaseOrder(
-                business_id=business_id,
-                supplier_id=supplier.id,
-                po_number=po_number,
-                status=POStatusEnum.ORDERED,
-                order_date=data.order_date,
-                expected_delivery_date=data.expected_delivery_date,
-                subtotal=round(subtotal, 2),
-                tax_amount=round(tax_total, 2),
-                total_amount=round(subtotal + tax_total, 2),
-                notes=data.notes,
-                created_by_user_id=user_id,
-                created_at=_utc_now_naive(),
-            )
-            db.add(po)
-            db.flush()
+                    subtotal += line_subtotal
+                    tax_total += line_tax
 
-            for item in po_items_to_create:
-                po_item = PurchaseOrderItem(
-                    purchase_order_id=po.id,
-                    product_id=item["product_id"],
-                    quantity_ordered=item["quantity_ordered"],
-                    quantity_received=0.0,
-                    unit_cost=item["unit_cost"],
-                    tax_rate_percent=item["tax_rate_percent"],
-                    total_cost=item["total_cost"]
+                    po_items_to_create.append({
+                        "product_id": product.id,
+                        "quantity_ordered": item_in.quantity_ordered,
+                        "unit_cost": item_in.unit_cost,
+                        "tax_rate_percent": item_in.tax_rate_percent,
+                        "total_cost": line_total
+                    })
+
+                po_number = generate_po_number(db, business_id)
+                po = PurchaseOrder(
+                    business_id=business_id,
+                    supplier_id=supplier.id,
+                    po_number=po_number,
+                    status=POStatusEnum.ORDERED,
+                    order_date=data.order_date,
+                    expected_delivery_date=data.expected_delivery_date,
+                    subtotal=round(subtotal, 2),
+                    tax_amount=round(tax_total, 2),
+                    total_amount=round(subtotal + tax_total, 2),
+                    notes=data.notes,
+                    created_by_user_id=user_id,
+                    created_at=_utc_now_naive(),
                 )
-                db.add(po_item)
-
-            if commit:
-                db.commit()
-                db.refresh(po)
-            else:
+                db.add(po)
                 db.flush()
-            return po
-        except Exception:
-            if commit:
-                db.rollback()
-            raise
+
+                for item in po_items_to_create:
+                    po_item = PurchaseOrderItem(
+                        purchase_order_id=po.id,
+                        product_id=item["product_id"],
+                        quantity_ordered=item["quantity_ordered"],
+                        quantity_received=0.0,
+                        unit_cost=item["unit_cost"],
+                        tax_rate_percent=item["tax_rate_percent"],
+                        total_cost=item["total_cost"]
+                    )
+                    db.add(po_item)
+
+                if commit:
+                    db.commit()
+                    db.refresh(po)
+                else:
+                    db.flush()
+                return po
+            except IntegrityError:
+                if commit:
+                    db.rollback()
+                    if attempt + 1 < max_attempts:
+                        continue
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Purchase order numbering conflict detected; please retry",
+                )
+            except Exception:
+                if commit:
+                    db.rollback()
+                raise
 
 def _generate_next_receipt_number(db: Session, po: PurchaseOrder) -> str:
     existing_numbers = (
         db.query(PurchaseReceipt.receipt_number)
         .filter(PurchaseReceipt.purchase_order_id == po.id)
+        .with_for_update()
         .all()
     )
     max_seq = 0
@@ -194,7 +206,42 @@ def receive_purchase_order_items(
         )
 
     with sqlite_write_guard(db):
-        try:
+        for attempt in range(3):
+            try:
+                return _receive_purchase_order_items_once(
+                    db=db,
+                    business_id=business_id,
+                    user_id=user_id,
+                    po_id=po_id,
+                    data=data,
+                    clean_key=clean_key,
+                )
+            except IntegrityError:
+                db.rollback()
+                if clean_key:
+                    replay = _check_existing_receipt_idempotency(db, business_id, po_id, clean_key)
+                    if replay is not None:
+                        return replay
+                if attempt + 1 < 3:
+                    continue
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Purchase receipt conflict detected; please retry",
+                )
+            except Exception:
+                db.rollback()
+                raise
+
+
+def _receive_purchase_order_items_once(
+    *,
+    db: Session,
+    business_id: int,
+    user_id: int,
+    po_id: int,
+    data: POReceiptCreate,
+    clean_key: Optional[str],
+) -> PurchaseOrder:
             replay = _check_existing_receipt_idempotency(db, business_id, po_id, clean_key)
             if replay is not None:
                 return replay
@@ -393,16 +440,3 @@ def receive_purchase_order_items(
             db.commit()
             db.refresh(po)
             return po
-        except IntegrityError:
-            db.rollback()
-            if clean_key:
-                replay = _check_existing_receipt_idempotency(db, business_id, po_id, clean_key)
-                if replay is not None:
-                    return replay
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Purchase receipt conflict detected; please retry",
-            )
-        except Exception:
-            db.rollback()
-            raise

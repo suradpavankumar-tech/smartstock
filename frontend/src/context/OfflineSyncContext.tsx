@@ -38,26 +38,98 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const queueRef = React.useRef<QueueItem[]>(queue);
+  const isSyncingRef = React.useRef<boolean>(false);
+  const syncTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
 
   // Isolate queue per authenticated business workspace to avoid cross-tenant replay
   useEffect(() => {
     const key = getQueueStorageKey(activeBusinessId);
     if (!key) {
+      queueRef.current = [];
       setQueue([]);
       return;
     }
     try {
       const stored = localStorage.getItem(key);
-      setQueue(stored ? JSON.parse(stored) : []);
+      const parsed: QueueItem[] = stored ? JSON.parse(stored) : [];
+      queueRef.current = parsed;
+      setQueue(parsed);
     } catch {
+      queueRef.current = [];
       setQueue([]);
     }
   }, [activeBusinessId]);
 
+  const persistQueue = React.useCallback((nextQueue: QueueItem[], businessIdOverride?: number | null) => {
+    queueRef.current = nextQueue;
+    setQueue(nextQueue);
+    const key = getQueueStorageKey(businessIdOverride ?? activeBusinessId);
+    if (key) {
+      localStorage.setItem(key, JSON.stringify(nextQueue));
+    }
+  }, [activeBusinessId]);
+
+  const triggerSync = React.useCallback(async (): Promise<{ processed: number; skipped: number; failed: number }> => {
+    const snapshot = queueRef.current;
+    if (!activeBusinessId || snapshot.length === 0 || isSyncingRef.current) {
+      return { processed: 0, skipped: 0, failed: 0 };
+    }
+
+    isSyncingRef.current = true;
+    setIsSyncing(true);
+    try {
+      const res = await api.pushSyncQueue(snapshot);
+      const sentUuids = new Set(snapshot.map((item) => item.client_uuid));
+      // Keep only transient retryable failures plus any items enqueued while sync was in flight
+      const retryableFailedUuids = new Set(
+        res.results
+          .filter(
+            (r: any) =>
+              r.status === "FAILED" &&
+              !(r.message || "").includes("Synchronization rejected (40")
+          )
+          .map((r: any) => r.client_uuid)
+      );
+      setQueue((prev) => {
+        const remaining = prev.filter(
+          (item) => !sentUuids.has(item.client_uuid) || retryableFailedUuids.has(item.client_uuid)
+        );
+        queueRef.current = remaining;
+        const key = getQueueStorageKey(activeBusinessId);
+        if (key) {
+          localStorage.setItem(key, JSON.stringify(remaining));
+        }
+        return remaining;
+      });
+
+      return {
+        processed: res.processed_count,
+        skipped: res.skipped_count,
+        failed: res.failed_count,
+      };
+    } catch (err) {
+      console.error("Sync error:", err);
+      return { processed: 0, skipped: 0, failed: snapshot.length };
+    } finally {
+      isSyncingRef.current = false;
+      setIsSyncing(false);
+    }
+  }, [activeBusinessId]);
+
+  const triggerSyncRef = React.useRef(triggerSync);
+  useEffect(() => {
+    triggerSyncRef.current = triggerSync;
+  }, [triggerSync]);
+
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      triggerSync();
+      void triggerSyncRef.current();
     };
     const handleOffline = () => setIsOnline(false);
 
@@ -66,16 +138,11 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+      }
     };
-  }, [queue, activeBusinessId]);
-
-  const saveQueue = (newQueue: QueueItem[], businessIdOverride?: number | null) => {
-    setQueue(newQueue);
-    const key = getQueueStorageKey(businessIdOverride ?? activeBusinessId);
-    if (key) {
-      localStorage.setItem(key, JSON.stringify(newQueue));
-    }
-  };
+  }, []);
 
   const enqueueAction = async (action_type: string, payload: any): Promise<string> => {
     if (!activeBusinessId) {
@@ -88,48 +155,22 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
       payload,
       created_at_client: new Date().toISOString(),
     };
-    const updated = [...queue, item];
-    saveQueue(updated, activeBusinessId);
+    setQueue((prev) => {
+      const updated = [...prev, item];
+      persistQueue(updated, activeBusinessId);
+      return updated;
+    });
 
-    // If online, attempt to sync immediately
-    if (isOnline) {
-      setTimeout(() => triggerSync(), 100);
+    // If online, attempt to sync after state commit
+    if (navigator.onLine) {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+      }
+      syncTimerRef.current = setTimeout(() => {
+        void triggerSyncRef.current();
+      }, 100);
     }
     return client_uuid;
-  };
-
-  const triggerSync = async (): Promise<{ processed: number; skipped: number; failed: number }> => {
-    if (!activeBusinessId || queue.length === 0 || isSyncing) {
-      return { processed: 0, skipped: 0, failed: 0 };
-    }
-
-    setIsSyncing(true);
-    try {
-      const res = await api.pushSyncQueue(queue);
-      // Keep only transient retryable failures; purge permanent 400/404 validation rejections
-      const retryableFailedUuids = new Set(
-        res.results
-          .filter(
-            (r: any) =>
-              r.status === "FAILED" &&
-              !(r.message || "").includes("Synchronization rejected (40")
-          )
-          .map((r: any) => r.client_uuid)
-      );
-      const remaining = queue.filter((item) => retryableFailedUuids.has(item.client_uuid));
-      saveQueue(remaining, activeBusinessId);
-
-      return {
-        processed: res.processed_count,
-        skipped: res.skipped_count,
-        failed: res.failed_count,
-      };
-    } catch (err) {
-      console.error("Sync error:", err);
-      return { processed: 0, skipped: 0, failed: queue.length };
-    } finally {
-      setIsSyncing(false);
-    }
   };
 
   return (

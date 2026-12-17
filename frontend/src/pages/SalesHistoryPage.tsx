@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Business, Invoice } from "../types";
+import { Business, Invoice, SalesReturn } from "../types";
 import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { PrintableReceipt } from "../components/PrintableReceipt";
 import { KannadaText } from "../components/common/KannadaText";
@@ -21,6 +22,7 @@ import {
   AlertCircle,
   ShieldCheck,
   Filter,
+  RotateCcw,
 } from "lucide-react";
 import { Gstr1ExportModal } from "../components/common/Gstr1ExportModal";
 import {
@@ -61,7 +63,9 @@ const PAYMENT_COLORS: Record<string, { badge: string; dot: string; label: string
 
 export const SalesHistoryPage: React.FC = () => {
   const { t, language, formatMoney } = useLanguage();
+  const { currentBusiness } = useAuth();
   const isKn = language === "kn";
+  const canManageReturns = ["OWNER", "MANAGER"].includes(currentBusiness?.role || "");
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [business, setBusiness] = useState<Business | null>(null);
@@ -80,6 +84,19 @@ export const SalesHistoryPage: React.FC = () => {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [isGstr1ModalOpen, setIsGstr1ModalOpen] = useState(false);
+
+  // Sales Return Modal & History State
+  const [invoiceReturns, setInvoiceReturns] = useState<SalesReturn[]>([]);
+  const [loadingReturns, setLoadingReturns] = useState(false);
+  const [returnModalInvoice, setReturnModalInvoice] = useState<Invoice | null>(null);
+  const [returnQtyByProduct, setReturnQtyByProduct] = useState<Record<number, string>>({});
+  const [restockByProduct, setRestockByProduct] = useState<Record<number, "YES" | "NO">>({});
+  const [returnReason, setReturnReason] = useState("");
+  const [returnNotes, setReturnNotes] = useState("");
+  const [returnIdempotencyKey, setReturnIdempotencyKey] = useState("");
+  const [returnError, setReturnError] = useState<string | null>(null);
+  const [submittingReturn, setSubmittingReturn] = useState(false);
+  const [returnToast, setReturnToast] = useState<string | null>(null);
 
   // WhatsApp Phone Modal (replaces native window.prompt/alert)
   const [whatsappInvoice, setWhatsappInvoice] = useState<Invoice | null>(null);
@@ -116,6 +133,95 @@ export const SalesHistoryPage: React.FC = () => {
       .then(setBusiness)
       .catch((err) => console.error("Failed to load receipt settings", err));
   }, []);
+
+  useEffect(() => {
+    if (!selectedInvoice) {
+      setInvoiceReturns([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingReturns(true);
+    api
+      .getInvoiceReturns(selectedInvoice.id)
+      .then((res) => {
+        if (!cancelled) setInvoiceReturns(res);
+      })
+      .catch(() => {
+        if (!cancelled) setInvoiceReturns([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingReturns(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedInvoice?.id]);
+
+  const openReturnModal = (inv: Invoice) => {
+    const qtyInit: Record<number, string> = {};
+    const restockInit: Record<number, "YES" | "NO"> = {};
+    inv.items.forEach((item) => {
+      qtyInit[item.product_id] = "0";
+      restockInit[item.product_id] = "YES";
+    });
+    setReturnQtyByProduct(qtyInit);
+    setRestockByProduct(restockInit);
+    setReturnReason("");
+    setReturnNotes("");
+    setReturnIdempotencyKey(
+      `ret-${inv.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    );
+    setReturnError(null);
+    setReturnModalInvoice(inv);
+  };
+
+  const handleCreateReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnModalInvoice) return;
+    const selectedItems = Object.entries(returnQtyByProduct)
+      .map(([pid, rawQty]) => ({
+        product_id: Number(pid),
+        quantity: parseFloat(rawQty || "0"),
+        restock_inventory: restockByProduct[Number(pid)] || "YES",
+      }))
+      .filter((it) => Number.isFinite(it.quantity) && it.quantity > 0);
+
+    if (selectedItems.length === 0) {
+      setReturnError("Enter a return quantity greater than 0 for at least one item.");
+      return;
+    }
+    if (returnReason.trim().length < 3) {
+      setReturnError("Return reason must be at least 3 characters.");
+      return;
+    }
+
+    setSubmittingReturn(true);
+    setReturnError(null);
+    try {
+      const created = await api.createSalesReturn({
+        invoice_id: returnModalInvoice.id,
+        reason: returnReason.trim(),
+        notes: returnNotes.trim() || undefined,
+        idempotency_key: returnIdempotencyKey,
+        items: selectedItems,
+      });
+      setReturnToast(
+        `Processed Return ${created.return_number} (Refund ${formatMoney(created.refund_amount)})`
+      );
+      setTimeout(() => setReturnToast(null), 5000);
+      const targetId = returnModalInvoice.id;
+      setReturnModalInvoice(null);
+      await fetchInvoices();
+      if (selectedInvoice?.id === targetId) {
+        const refreshedReturns = await api.getInvoiceReturns(targetId).catch(() => []);
+        setInvoiceReturns(refreshedReturns);
+      }
+    } catch (err: any) {
+      setReturnError(err.message || "Failed to process sales return.");
+    } finally {
+      setSubmittingReturn(false);
+    }
+  };
 
   const sendInvoiceViaWhatsApp = (inv: Invoice, phone: string) => {
     const message = buildInvoiceWhatsAppMessage(
@@ -589,7 +695,23 @@ export const SalesHistoryPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Inline Error Notification */}
+        {/* Inline Error / Return Success Notification */}
+        {returnToast && (
+          <div className="relative z-10 px-5 sm:px-7 py-2.5 bg-[#6EE7B7]/12 border-b border-[#6EE7B7]/30 text-[#6EE7B7] text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{returnToast}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReturnToast(null)}
+              className="text-[#6EE7B7]/80 hover:text-[#F8FAFC]"
+              aria-label="Dismiss return confirmation"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {error && (
           <div className="relative z-10 px-5 sm:px-7 py-2.5 bg-[#FB7185]/12 border-b border-[#FB7185]/30 text-[#FB7185] text-xs flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -776,7 +898,18 @@ export const SalesHistoryPage: React.FC = () => {
                               >
                                 <MessageCircle className="w-4 h-4" />
                               </button>
-                              {isCompleted && (
+                              {isCompleted && canManageReturns && (
+                                <button
+                                  type="button"
+                                  onClick={() => openReturnModal(inv)}
+                                  className="p-1.5 rounded-lg text-[#FBBF24]/85 hover:text-[#FBBF24] hover:bg-[#FBBF24]/10 transition-colors"
+                                  title="Process Sales Return"
+                                  aria-label={`Return items for ${inv.invoice_number}`}
+                                >
+                                  <RotateCcw className="w-4 h-4" />
+                                </button>
+                              )}
+                              {isCompleted && canManageReturns && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -883,6 +1016,16 @@ export const SalesHistoryPage: React.FC = () => {
                           >
                             <MessageCircle className="w-3.5 h-3.5" />
                           </button>
+                          {isCompleted && canManageReturns && (
+                            <button
+                              type="button"
+                              onClick={() => openReturnModal(inv)}
+                              className="p-1.5 rounded-lg text-[#FBBF24] hover:bg-[#FBBF24]/10 bg-white/[0.05]"
+                              title="Return"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1017,7 +1160,63 @@ export const SalesHistoryPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Recorded Sales Returns for this Invoice */}
+              <div className="bg-[#080B10]/50 border border-white/[0.08] p-3.5 rounded-xl space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#F8FAFC] flex items-center gap-1.5">
+                    <RotateCcw className="w-3.5 h-3.5 text-[#FBBF24]" />
+                    Sales Returns & Refunds ({invoiceReturns.length})
+                  </span>
+                  {selectedInvoice.status === "COMPLETED" && canManageReturns && (
+                    <button
+                      type="button"
+                      onClick={() => openReturnModal(selectedInvoice)}
+                      className="px-2.5 py-1 rounded-lg bg-[#FBBF24]/15 border border-[#FBBF24]/35 text-[#FBBF24] font-semibold hover:bg-[#FBBF24]/25"
+                    >
+                      + Process Return
+                    </button>
+                  )}
+                </div>
+                {loadingReturns ? (
+                  <p className="text-[11px] text-[#A1AEBB]">Checking recorded returns...</p>
+                ) : invoiceReturns.length === 0 ? (
+                  <p className="text-[11px] text-[#A1AEBB]">No sales returns recorded against this invoice.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {invoiceReturns.map((ret) => (
+                      <div key={ret.id} className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-bold text-[#FBBF24]">{ret.return_number}</div>
+                          <div className="text-[10.5px] text-[#A1AEBB]">
+                            {ret.reason} · {new Date(ret.created_at).toLocaleString("en-IN")}
+                          </div>
+                        </div>
+                        <div className="font-mono font-bold text-[#FB7185]">
+                          -{formatMoney(ret.refund_amount)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {returnToast && (
+                <div className="p-2.5 rounded-xl bg-[#6EE7B7]/12 border border-[#6EE7B7]/35 text-[#6EE7B7] text-xs font-medium">
+                  {returnToast}
+                </div>
+              )}
+
               <div className="pt-2 flex flex-wrap justify-end gap-2.5 border-t border-white/[0.08]">
+                {selectedInvoice.status === "COMPLETED" && canManageReturns && (
+                  <button
+                    type="button"
+                    onClick={() => openReturnModal(selectedInvoice)}
+                    className="liquid-btn-secondary flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-[#FBBF24]"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Return / Refund</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleShareWhatsApp(selectedInvoice)}
@@ -1196,6 +1395,150 @@ export const SalesHistoryPage: React.FC = () => {
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     <span>Open WhatsApp</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Sales Return / Refund Modal (Portalled) */}
+      {returnModalInvoice &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-4 overflow-y-auto">
+            <div className="liquid-modal max-w-lg w-full p-6 text-[#F8FAFC] space-y-4">
+              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-[#FBBF24]/15 border border-[#FBBF24]/40 text-[#FBBF24] flex items-center justify-center shrink-0">
+                    <RotateCcw className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-[#F8FAFC] font-mono">
+                      Process Return — {returnModalInvoice.invoice_number}
+                    </h3>
+                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
+                      Partial or full item return with FEFO batch tracking
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReturnModalInvoice(null)}
+                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
+                  aria-label="Close sales return modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {returnError && (
+                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{returnError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleCreateReturn} className="space-y-4 text-xs">
+                <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                  {Object.values(
+                    returnModalInvoice.items.reduce<Record<number, { product_id: number; product_name: string; unit: string; unit_price: number; quantity: number }>>((acc, item) => {
+                      if (!acc[item.product_id]) {
+                        acc[item.product_id] = {
+                          product_id: item.product_id,
+                          product_name: item.product_name,
+                          unit: item.unit,
+                          unit_price: item.unit_price,
+                          quantity: Number(item.quantity || 0),
+                        };
+                      } else {
+                        acc[item.product_id].quantity += Number(item.quantity || 0);
+                      }
+                      return acc;
+                    }, {})
+                  ).map((item) => (
+                    <div key={item.product_id} className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-[#F8FAFC]">{item.product_name}</div>
+                          <div className="text-[10.5px] text-[#A1AEBB]">
+                            Sold: {item.quantity} {item.unit} · Rate: {formatMoney(item.unit_price)}
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          max={item.quantity}
+                          step="0.001"
+                          value={returnQtyByProduct[item.product_id] ?? "0"}
+                          onChange={(e) =>
+                            setReturnQtyByProduct((prev) => ({
+                              ...prev,
+                              [item.product_id]: e.target.value,
+                            }))
+                          }
+                          className="w-24 px-2.5 py-1.5 rounded-lg bg-[#080B10]/85 border border-white/[0.14] text-right font-mono text-[#F8FAFC]"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 text-[11px] text-[#A1AEBB] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={(restockByProduct[item.product_id] || "YES") === "YES"}
+                          onChange={(e) =>
+                            setRestockByProduct((prev) => ({
+                              ...prev,
+                              [item.product_id]: e.target.checked ? "YES" : "NO",
+                            }))
+                          }
+                        />
+                        <span>Restock returned units back into sellable batch inventory</span>
+                      </label>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
+                    Return Reason *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    placeholder="e.g., Damaged packaging / customer exchange"
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#FBBF24]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
+                    Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Additional refund remarks"
+                    value={returnNotes}
+                    onChange={(e) => setReturnNotes(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setReturnModalInvoice(null)}
+                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingReturn}
+                    className="px-4 py-2 bg-[#FBBF24] hover:bg-[#F59E0B] text-[#080B10] rounded-xl text-xs font-bold disabled:opacity-50"
+                  >
+                    {submittingReturn ? "Processing Return..." : "Confirm Return"}
                   </button>
                 </div>
               </form>

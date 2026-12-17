@@ -30,9 +30,12 @@ export const DayEndReportModal: React.FC<DayEndReportModalProps> = ({
     const loadReportData = async () => {
       setLoading(true);
       try {
-        const todayStr = new Date().toISOString().split("T")[0];
+        const istDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
         const [invoices, top] = await Promise.all([
-          api.getInvoices(todayStr),
+          api.getInvoices(undefined, 200, {
+            date_from: `${istDate}T00:00:00+05:30`,
+            date_to: `${istDate}T23:59:59+05:30`,
+          }),
           api.getTopProducts(3),
         ]);
         setTodayInvoices(invoices);
@@ -108,7 +111,7 @@ export const DayEndReportModal: React.FC<DayEndReportModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-      <div className="liquid-modal max-w-lg w-full flex flex-col max-h-[90vh] overflow-hidden text-[#F8FAFC] rounded-t-[28px] sm:rounded-2xl">
+      <div className="liquid-modal max-w-lg w-full flex flex-col max-h-[90vh] overflow-hidden text-[#F8FAFC] rounded-t-[28px] sm:rounded-2xl printable-area">
         <div className="w-12 h-1 bg-white/20 rounded-full mx-auto my-3 block sm:hidden shrink-0" />
         {/* Header */}
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
@@ -266,7 +269,7 @@ export const DayEndReportModal: React.FC<DayEndReportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-white/10 flex items-center justify-between">
+        <div className="p-4 border-t border-white/10 flex items-center justify-between no-print">
           <button
             onClick={() => window.print()}
             className="px-3.5 py-2 text-xs font-semibold rounded-xl liquid-btn-secondary flex items-center gap-1.5 active:scale-[0.98]"

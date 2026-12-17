@@ -46,7 +46,11 @@ const SPECTRUM_DOT_STYLES = [
   "bg-[#FBBF24]",
 ];
 
-export const ProductsPage: React.FC = () => {
+interface ProductsPageProps {
+  initialTab?: ViewTab;
+}
+
+export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALOGUE" }) => {
   const { t, language, formatMoney, tData } = useLanguage();
   const isKn = language === "kn";
 
@@ -55,7 +59,10 @@ export const ProductsPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ViewTab>("CATALOGUE");
+  const [activeTab, setActiveTab] = useState<ViewTab>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<number | undefined>();

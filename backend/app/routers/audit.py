@@ -17,9 +17,12 @@ router = APIRouter(prefix="/audit", tags=["Audit Trails"])
 
 HIGH_RISK_ACTIONS = {
     "CANCEL_INVOICE", "INVOICE_CANCEL",
-    "STOCK_ADJUST", "ADJUST_STOCK", "APPROVE_RECONCILIATION",
+    "STOCK_ADJUST", "ADJUST_STOCK", "MANUAL_STOCK_ADJUSTMENT",
+    "APPROVE_RECONCILIATION", "APPROVE_RECONCILIATION_SESSION",
     "UPDATE_STAFF", "RESET_STAFF_PASSWORD", "REMOVE_STAFF",
-    "UPDATE_BUSINESS_PROFILE", "ARCHIVE_PRODUCT", "BULK_IMPORT_PRODUCTS"
+    "CREATE_STAFF_INVITATION", "REVOKE_STAFF_INVITATION",
+    "UPDATE_BUSINESS_PROFILE", "ARCHIVE_PRODUCT",
+    "BULK_IMPORT_PRODUCTS", "IMPORT_PRODUCTS_CSV",
 }
 
 class AuditLogOut(BaseModel):
@@ -62,11 +65,25 @@ def get_audit_summary(
     ).count()
 
     stock_adjustments_count = base_q.filter(
-        AuditLog.action.in_(["STOCK_ADJUST", "ADJUST_STOCK", "APPROVE_RECONCILIATION"])
+        AuditLog.action.in_([
+            "STOCK_ADJUST",
+            "ADJUST_STOCK",
+            "MANUAL_STOCK_ADJUSTMENT",
+            "APPROVE_RECONCILIATION",
+            "APPROVE_RECONCILIATION_SESSION",
+        ])
     ).count()
 
     security_events_count = base_q.filter(
-        AuditLog.action.in_(["INVITE_STAFF", "UPDATE_STAFF", "RESET_STAFF_PASSWORD", "REMOVE_STAFF", "UPDATE_BUSINESS_PROFILE"])
+        AuditLog.action.in_([
+            "INVITE_STAFF",
+            "CREATE_STAFF_INVITATION",
+            "REVOKE_STAFF_INVITATION",
+            "UPDATE_STAFF",
+            "RESET_STAFF_PASSWORD",
+            "REMOVE_STAFF",
+            "UPDATE_BUSINESS_PROFILE",
+        ])
     ).count()
 
     unique_users_count = db.query(func.count(func.distinct(AuditLog.user_id))).filter(

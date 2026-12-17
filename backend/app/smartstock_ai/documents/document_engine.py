@@ -3,9 +3,9 @@ import csv
 import io
 import json
 import re
-import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any, Dict, List, Optional, Tuple
+from defusedxml import ElementTree as ET
 import httpx
 try:
     from PIL import Image  # type: ignore
@@ -17,14 +17,47 @@ from app.config import settings
 from app.models.product import Product
 from app.models.purchase import Supplier
 
+MAX_XLSX_ENTRIES = 200
+MAX_XLSX_ENTRY_BYTES = 15 * 1024 * 1024  # 15 MB per XML entry
+MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES = 20 * 1024 * 1024  # 20 MB cumulative zip-bomb ceiling
+
+
+def _safe_read_zip_member(zf: zipfile.ZipFile, member_name: str, max_bytes: int) -> bytes:
+    with zf.open(member_name, "r") as stream:
+        chunks: List[bytes] = []
+        total = 0
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError("XLSX uncompressed XML exceeds safe security ceiling (zip bomb protection)")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
 
 def _read_xlsx_rows(raw_bytes: bytes) -> List[List[str]]:
-    """Dependency-free pure-stdlib XLSX sheet1 parser via zipfile + XML."""
+    """Safe XLSX sheet1 parser via zipfile size-checked extraction + defusedxml."""
     rows: List[List[str]] = []
     with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_XLSX_ENTRIES:
+            raise ValueError("XLSX archive exceeds maximum permitted entry count")
+        declared_total = sum(max(0, int(info.file_size)) for info in infos)
+        if declared_total > MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES:
+            raise ValueError("XLSX archive uncompressed size exceeds 20 MB security ceiling")
+
+        remaining_budget = MAX_XLSX_TOTAL_UNCOMPRESSED_BYTES
         shared_strings: List[str] = []
         if "xl/sharedStrings.xml" in zf.namelist():
-            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            ss_bytes = _safe_read_zip_member(
+                zf,
+                "xl/sharedStrings.xml",
+                min(MAX_XLSX_ENTRY_BYTES, remaining_budget),
+            )
+            remaining_budget -= len(ss_bytes)
+            root = ET.fromstring(ss_bytes)
             for si in root:
                 texts = [el.text or "" for el in si.iter() if el.tag.endswith("}t") or el.tag == "t"]
                 shared_strings.append("".join(texts))
@@ -33,7 +66,12 @@ def _read_xlsx_rows(raw_bytes: bytes) -> List[List[str]]:
         if not sheet_name:
             return []
 
-        s_root = ET.fromstring(zf.read(sheet_name))
+        sheet_bytes = _safe_read_zip_member(
+            zf,
+            sheet_name,
+            min(MAX_XLSX_ENTRY_BYTES, remaining_budget),
+        )
+        s_root = ET.fromstring(sheet_bytes)
         for row_el in s_root.iter():
             if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
                 continue
@@ -201,7 +239,7 @@ def _optional_vision_image_extract(raw_bytes: bytes, mime_type: str) -> Optional
             from google import genai  # type: ignore
 
             client = genai.Client(api_key=settings.GEMINI_API_KEY.strip())
-            model = getattr(settings, "GEMINI_FAST_MODEL", None) or settings.GEMINI_MODEL or "gemini-3.8-flash"
+            model = getattr(settings, "GEMINI_FAST_MODEL", None) or settings.GEMINI_MODEL or "gemini-2.5-flash"
             interaction = client.interactions.create(
                 model=model,
                 input=[

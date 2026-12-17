@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Tuple
 from datetime import datetime
@@ -49,8 +50,8 @@ def parse_and_validate_products_csv(
 
         try:
             selling_price = float(row.get("selling_price") or row.get("Selling Price") or row.get("price") or 0.0)
-            if selling_price < 0:
-                raise ValueError("Selling price cannot be negative")
+            if selling_price < 0 or not math.isfinite(selling_price):
+                raise ValueError("Selling price must be finite and non-negative")
         except ValueError as e:
             rejected_rows.append({
                 "row_number": row_index,
@@ -61,28 +62,50 @@ def parse_and_validate_products_csv(
 
         try:
             purchase_cost = float(row.get("purchase_cost") or row.get("Purchase Cost") or row.get("cost") or 0.0)
-            if purchase_cost < 0:
-                raise ValueError("Purchase cost cannot be negative")
+            if purchase_cost < 0 or not math.isfinite(purchase_cost):
+                raise ValueError("Purchase cost cannot be negative or non-finite")
         except ValueError:
             purchase_cost = 0.0
 
-        try:
-            initial_stock = float(row.get("initial_stock") or row.get("Initial Stock") or row.get("stock") or 0.0)
-        except ValueError:
-            initial_stock = 0.0
+        stock_val_raw = None
+        for stock_col in ("current_stock", "Current Stock", "initial_stock", "Initial Stock", "stock", "Stock"):
+            if stock_col in row and row[stock_col] is not None and str(row[stock_col]).strip() != "":
+                stock_val_raw = row[stock_col]
+                break
+
+        initial_stock = None
+        if stock_val_raw is not None:
+            try:
+                parsed_stock = float(str(stock_val_raw).strip())
+                if parsed_stock < 0 or not math.isfinite(parsed_stock):
+                    raise ValueError("Stock must be finite and non-negative")
+                initial_stock = parsed_stock
+            except ValueError as e:
+                rejected_rows.append({
+                    "row_number": row_index,
+                    "raw_data": row,
+                    "reason": f"Invalid stock: {str(e)}"
+                })
+                continue
 
         try:
             reorder_threshold = float(row.get("reorder_threshold") or row.get("Reorder Threshold") or 10.0)
+            if reorder_threshold < 0 or not math.isfinite(reorder_threshold):
+                reorder_threshold = 10.0
         except ValueError:
             reorder_threshold = 10.0
 
         try:
             min_order_qty = float(row.get("min_order_qty") or row.get("Min Order Qty") or 5.0)
+            if min_order_qty <= 0 or not math.isfinite(min_order_qty):
+                min_order_qty = 5.0
         except ValueError:
             min_order_qty = 5.0
 
         try:
             tax_rate = float(row.get("tax_rate_percent") or row.get("Tax Rate") or row.get("gst") or 0.0)
+            if tax_rate < 0 or tax_rate > 100 or not math.isfinite(tax_rate):
+                tax_rate = 0.0
         except ValueError:
             tax_rate = 0.0
 
@@ -242,12 +265,13 @@ def execute_products_import(
         db.flush()
 
         # Record opening stock + batch if > 0
-        if row["initial_stock"] > 0:
+        opening_qty = float(row.get("initial_stock") or 0.0)
+        if opening_qty > 0:
             add_batch_stock(
                 db=db,
                 business_id=business_id,
                 product=product,
-                quantity=row["initial_stock"],
+                quantity=opening_qty,
                 unit_cost=row["purchase_cost"],
                 movement_type=MovementTypeEnum.OPENING_STOCK,
                 batch_number="OPENING-STOCK",

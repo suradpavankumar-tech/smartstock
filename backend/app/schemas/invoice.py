@@ -1,21 +1,25 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from app.models.invoice import PaymentMethodEnum, InvoiceStatusEnum
 
 class InvoiceItemCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     product_id: int
-    quantity: float = Field(..., gt=0)
-    unit_price: float = Field(..., ge=0)
-    discount_amount: float = Field(0.0, ge=0)
+    quantity: float = Field(..., gt=0, allow_inf_nan=False)
+    unit_price: float = Field(..., ge=0, allow_inf_nan=False)
+    discount_amount: float = Field(0.0, ge=0, allow_inf_nan=False)
 
 class InvoiceCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     customer_id: Optional[int] = None
     customer_name: Optional[str] = None
     customer_phone: Optional[str] = None
     payment_method: PaymentMethodEnum = PaymentMethodEnum.CASH
-    discount_amount: float = Field(0.0, ge=0)
-    paid_amount: Optional[float] = Field(None, ge=0)
+    discount_amount: float = Field(0.0, ge=0, allow_inf_nan=False)
+    paid_amount: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     notes: Optional[str] = None
     idempotency_key: Optional[str] = None
     items: List[InvoiceItemCreate] = Field(..., min_length=1)
@@ -71,11 +75,15 @@ class InvoiceCancelRequest(BaseModel):
     reason: str = Field(..., min_length=3)
 
 class SalesReturnItemCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     product_id: int
-    quantity: float = Field(..., gt=0)
+    quantity: float = Field(..., gt=0, allow_inf_nan=False)
     restock_inventory: str = "YES"
 
 class SalesReturnCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     invoice_id: int
     reason: str = Field(..., min_length=3)
     notes: Optional[str] = None

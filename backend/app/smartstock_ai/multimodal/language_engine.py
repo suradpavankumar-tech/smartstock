@@ -1,5 +1,8 @@
+import concurrent.futures
+import functools
 import re
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -16,10 +19,40 @@ except Exception:
 KANNADA_SCRIPT_RE = re.compile(r"[\u0C80-\u0CFF]")
 DEVANAGARI_SCRIPT_RE = re.compile(r"[\u0900-\u097F]")
 
-# Fast in-memory caches & offline circuit breaker so offline / test runs never lag
-_NLU_EN_CACHE: Dict[str, str] = {}
-_TRANSLATE_CACHE: Dict[tuple, str] = {}
+# Bounded LRU caches & offline circuit breaker so offline / test runs never lag or leak memory
+_MAX_TRANSLATION_CACHE_SIZE = 512
+_NLU_EN_CACHE: "OrderedDict[str, str]" = OrderedDict()
+_TRANSLATE_CACHE: "OrderedDict[tuple, str]" = OrderedDict()
 _TRANSLATOR_OFFLINE_UNTIL: float = 0.0
+_TRANSLATOR_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="ss-translator")
+_GOOGLE_TRANSLATOR_TIMEOUT_SEC = 4.0
+
+
+@functools.lru_cache(maxsize=512)
+def _google_translate_cached(src: str, target: str, clipped_text: str) -> Optional[str]:
+    if GoogleTranslator is None:
+        return None
+    future = _TRANSLATOR_POOL.submit(
+        lambda: GoogleTranslator(source=src, target=target).translate(clipped_text)
+    )
+    translated = future.result(timeout=_GOOGLE_TRANSLATOR_TIMEOUT_SEC)
+    if translated and isinstance(translated, str):
+        return translated.strip()
+    return None
+
+
+def _cache_get(cache: OrderedDict, key):
+    val = cache.get(key)
+    if val is not None:
+        cache.move_to_end(key)
+    return val
+
+
+def _cache_set(cache: OrderedDict, key, val: str) -> None:
+    cache[key] = val
+    cache.move_to_end(key)
+    while len(cache) > _MAX_TRANSLATION_CACHE_SIZE:
+        cache.popitem(last=False)
 
 KANGLISH_MARKERS = {
     "eshtu", "estu", "illa", "beku", "yavudu", "yaavudu", "kodi", "haaku", "haaki",
@@ -339,18 +372,19 @@ def translate_to_english_for_nlu(text: str, source_lang: str) -> Optional[str]:
         # Latin code-mixed text (Kanglish/Hinglish) isn't cleanly supported by GoogleTranslator 'kn'/'hi' source
         return None
     cache_key = f"{source_lang}:{clean}"
-    if cache_key in _NLU_EN_CACHE:
-        return _NLU_EN_CACHE[cache_key]
+    cached = _cache_get(_NLU_EN_CACHE, cache_key)
+    if cached is not None:
+        return cached
     if not _translator_available():
         return None
     try:
         src = "kn" if KANNADA_SCRIPT_RE.search(clean) else ("hi" if DEVANAGARI_SCRIPT_RE.search(clean) else source_lang)
-        translated = GoogleTranslator(source=src, target="en").translate(clean[:1000])
-        if translated and isinstance(translated, str):
-            _NLU_EN_CACHE[cache_key] = translated.strip()
-            return _NLU_EN_CACHE[cache_key]
+        translated = _google_translate_cached(src, "en", clean[:1000])
+        if translated:
+            _cache_set(_NLU_EN_CACHE, cache_key, translated)
+            return translated
     except Exception:
-        # Disable external calls for 60s when sandboxed/offline
+        # Disable external calls for 60s when sandboxed/offline or timed out
         _TRANSLATOR_OFFLINE_UNTIL = time.time() + 60.0
     return None
 
@@ -364,21 +398,22 @@ def translate_text(text: str, target_lang: str) -> str:
     if not text or target_lang not in ("kn", "hi"):
         return text
     key = (target_lang, text)
-    if key in _TRANSLATE_CACHE:
-        return _TRANSLATE_CACHE[key]
+    cached = _cache_get(_TRANSLATE_CACHE, key)
+    if cached is not None:
+        return cached
 
     offline = _offline_translate_driver(text, target_lang)
     if offline != text:
-        _TRANSLATE_CACHE[key] = offline
+        _cache_set(_TRANSLATE_CACHE, key, offline)
         return offline
 
     if not _translator_available():
         return text
     try:
-        translated = GoogleTranslator(source="en", target=target_lang).translate(text[:1500])
-        if translated and isinstance(translated, str):
-            _TRANSLATE_CACHE[key] = translated.strip()
-            return _TRANSLATE_CACHE[key]
+        translated = _google_translate_cached("en", target_lang, text[:1500])
+        if translated:
+            _cache_set(_TRANSLATE_CACHE, key, translated)
+            return translated
     except Exception:
         _TRANSLATOR_OFFLINE_UNTIL = time.time() + 60.0
     return text

@@ -306,9 +306,11 @@ def test_wp03_failure_injection_atomic_rollback_and_failed_retry(client: TestCli
         .count()
         == 0
     )
+    assert "Injected post-PO write failure" not in fail_resp.json()["detail"]
     failed_row = db_session.query(AIApproval).filter(AIApproval.id == po_appr.id).first()
     assert failed_row.status == "FAILED"
-    assert "Injected post-PO write failure" in (failed_row.decision_note or "")
+    assert "Injected post-PO write failure" not in (failed_row.decision_note or "")
+    assert "Execution failed" in (failed_row.decision_note or "")
 
     # Explicit retry of FAILED approval -> transitions cleanly to EXECUTED with 1 PO
     retry_resp = client.post(

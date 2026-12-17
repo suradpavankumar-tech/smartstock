@@ -2,6 +2,7 @@ import re
 import time
 from datetime import datetime, date, timedelta
 from typing import Dict, Any, List, Optional
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, and_
 
@@ -10,6 +11,7 @@ from app.models.product import Product, Category
 from app.models.customer import Customer
 from app.models.expense import Expense
 from app.models.purchase import PurchaseOrder, POStatusEnum, Supplier
+from app.models.business import RoleEnum
 from app.schemas.assistant import AssistantQueryResponse, AssistantMetricCard, AssistantDataTable
 from app.services.analytics_service import get_financial_summary, get_product_performance, get_stock_ageing_report
 from app.services.recommendation_service import calculate_reorder_recommendations
@@ -22,11 +24,26 @@ def is_kannada_query(text: str) -> bool:
     text_lower = text.lower()
     return any(kp in text_lower for kp in kannada_phonetics)
 
+def _require_privileged_assistant_role(role: str, domain: str) -> None:
+    if role not in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access denied: {domain} is restricted to Owners and Managers.",
+        )
+
+
 def answer_business_question(
     db: Session,
     business_id: int,
-    query: str
+    query: str,
+    role: str = RoleEnum.OWNER.value,
 ) -> AssistantQueryResponse:
+    if role not in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value, RoleEnum.CASHIER.value):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: unrecognized role.",
+        )
+    is_privileged = role in (RoleEnum.OWNER.value, RoleEnum.MANAGER.value)
     start_time = time.time()
     q = query.lower().strip()
     is_kn = is_kannada_query(query)
@@ -183,9 +200,9 @@ def answer_business_question(
             ).order_by(Invoice.created_at.desc()).limit(10).all()
 
         total_sales = sum(inv.total_amount for inv in invoices_today)
-        total_cogs = sum(inv.total_cost for inv in invoices_today)
-        gross_profit = total_sales - total_cogs
-        margin_pct = (gross_profit / total_sales * 100) if total_sales > 0 else 0.0
+        total_cogs = sum(inv.total_cost for inv in invoices_today) if is_privileged else 0.0
+        gross_profit = (total_sales - total_cogs) if is_privileged else 0.0
+        margin_pct = (gross_profit / total_sales * 100) if (is_privileged and total_sales > 0) else 0.0
 
         cash_sales = sum(inv.total_amount for inv in invoices_today if inv.payment_method == PaymentMethodEnum.CASH)
         upi_sales = sum(inv.total_amount for inv in invoices_today if inv.payment_method == PaymentMethodEnum.UPI)
@@ -196,18 +213,27 @@ def answer_business_question(
             f"Parsed temporal filter for daily sales & tender breakdown.",
             f"Queried 'invoices' table: analyzed {len(invoices_today)} completed invoice(s)." + (" (Note: using recent invoices as no transactions were billed today yet)." if is_fallback_recent else ""),
             f"Segregated revenue by tender: UPI: ₹{upi_sales:,.2f}, Cash: ₹{cash_sales:,.2f}, Credit: ₹{credit_sales:,.2f}.",
-            f"Calculated Gross Margin: {margin_pct:.1f}% based on recorded product cost prices."
         ]
+        if is_privileged:
+            thinking_steps.append(f"Calculated Gross Margin: {margin_pct:.1f}% based on recorded product cost prices.")
 
         period_desc = "Recent Invoices (Overall)" if is_fallback_recent else f"Today ({today_date.strftime('%d %b %Y')})"
 
         if is_kn:
-            exec_sum = f"{period_desc} ವ್ಯಾಪಾರ: ಒಟ್ಟು ಮಾರಾಟ ₹{total_sales:,.2f}, ಒಟ್ಟು ಲಾಭ ₹{gross_profit:,.2f} ({margin_pct:.1f}% ಮಾರ್ಜಿನ್)."
+            exec_sum = (
+                f"{period_desc} ವ್ಯಾಪಾರ: ಒಟ್ಟು ಮಾರಾಟ ₹{total_sales:,.2f}, ಒಟ್ಟು ಲಾಭ ₹{gross_profit:,.2f} ({margin_pct:.1f}% ಮಾರ್ಜಿನ್)."
+                if is_privileged
+                else f"{period_desc} ವ್ಯಾಪಾರ: ಒಟ್ಟು ಮಾರಾಟ ₹{total_sales:,.2f} ({len(invoices_today)} ಬಿಲ್‌ಗಳು)."
+            )
+            profit_kn = (
+                f"ವಸ್ತುಗಳ ಕೊಳ್ಳುವ ವೆಚ್ಚ (COGS): **₹{total_cogs:,.2f}**\n"
+                f"ಗಳಿಸಿದ ಒಟ್ಟು ಲಾಭ: **₹{gross_profit:,.2f}** (ಲಾಭದ ಶೇಕಡಾ: **{margin_pct:.1f}%**)\n\n"
+                if is_privileged else "\n"
+            )
             ans_text = (
                 f"**ದೈನಂದಿನ ವ್ಯಾಪಾರ ಮತ್ತು ಪಾವತಿ ವಿಧಾನಗಳ ವಿಶ್ಲೇಷಣೆ ({period_desc})**\n\n"
                 f"ಒಟ್ಟು ಬಿಲ್ ಮಾಡಲಾದ ಮೊತ್ತ: **₹{total_sales:,.2f}** ({len(invoices_today)} ಬಿಲ್‌ಗಳು)\n"
-                f"ವಸ್ತುಗಳ ಕೊಳ್ಳುವ ವೆಚ್ಚ (COGS): **₹{total_cogs:,.2f}**\n"
-                f"ಗಳಿಸಿದ ಒಟ್ಟು ಲಾಭ: **₹{gross_profit:,.2f}** (ಲಾಭದ ಶೇಕಡಾ: **{margin_pct:.1f}%**)\n\n"
+                f"{profit_kn}"
                 f"**ಪಾವತಿ ವಿಧಾನಗಳ ಹಂಚಿಕೆ:**\n"
                 f"• ಯುಪಿಐ (UPI): **₹{upi_sales:,.2f}**\n"
                 f"• ನಗದು (Cash): **₹{cash_sales:,.2f}**\n"
@@ -215,11 +241,19 @@ def answer_business_question(
                 f"• ಕಾರ್ಡ್ (Card): **₹{card_sales:,.2f}**"
             )
         else:
-            exec_sum = f"{period_desc} Performance: Net Sales of ₹{total_sales:,.2f} with Gross Profit of ₹{gross_profit:,.2f} ({margin_pct:.1f}% margin)."
+            exec_sum = (
+                f"{period_desc} Performance: Net Sales of ₹{total_sales:,.2f} with Gross Profit of ₹{gross_profit:,.2f} ({margin_pct:.1f}% margin)."
+                if is_privileged
+                else f"{period_desc} Performance: Total billed collections of ₹{total_sales:,.2f} across {len(invoices_today)} completed invoice(s)."
+            )
+            profit_en = (
+                f"Total Cost of Goods Sold (COGS) stands at **₹{total_cogs:,.2f}**, yielding a Gross Profit of **₹{gross_profit:,.2f}** (**{margin_pct:.1f}%** gross margin).\n\n"
+                if is_privileged else "\n"
+            )
             ans_text = (
                 f"**Daily Sales Pulse & Tender Reconciliation ({period_desc})**\n\n"
                 f"Your store recorded **{len(invoices_today)}** completed transaction(s) generating **₹{total_sales:,.2f}** in Net Sales.\n"
-                f"Total Cost of Goods Sold (COGS) stands at **₹{total_cogs:,.2f}**, yielding a Gross Profit of **₹{gross_profit:,.2f}** (**{margin_pct:.1f}%** gross margin).\n\n"
+                f"{profit_en}"
                 f"**Payment Breakdown:**\n"
                 f"• Digital UPI: **₹{upi_sales:,.2f}** ({((upi_sales/total_sales)*100 if total_sales else 0):.1f}%)\n"
                 f"• Cash in Hand: **₹{cash_sales:,.2f}** ({((cash_sales/total_sales)*100 if total_sales else 0):.1f}%)\n"
@@ -234,16 +268,25 @@ def answer_business_question(
 
         cards = [
             AssistantMetricCard(label="Gross Sales", value=f"₹{total_sales:,.2f}", subtext=f"{len(invoices_today)} invoices", status="positive"),
-            AssistantMetricCard(label="Gross Profit", value=f"₹{gross_profit:,.2f}", subtext=f"{margin_pct:.1f}% margin", status="positive"),
-            AssistantMetricCard(label="UPI Collection", value=f"₹{upi_sales:,.2f}", subtext="Direct to bank", status="neutral"),
-            AssistantMetricCard(label="Cash Collection", value=f"₹{cash_sales:,.2f}", subtext="Physical cash drawer", status="neutral")
         ]
+        if is_privileged:
+            cards.append(AssistantMetricCard(label="Gross Profit", value=f"₹{gross_profit:,.2f}", subtext=f"{margin_pct:.1f}% margin", status="positive"))
+        else:
+            cards.append(AssistantMetricCard(label="Khata Credit", value=f"₹{credit_sales:,.2f}", subtext="Credit bills", status="neutral"))
+        cards.extend([
+            AssistantMetricCard(label="UPI Collection", value=f"₹{upi_sales:,.2f}", subtext="Direct to bank", status="neutral"),
+            AssistantMetricCard(label="Cash Collection", value=f"₹{cash_sales:,.2f}", subtext="Physical cash drawer", status="neutral"),
+        ])
 
         data_table = AssistantDataTable(
             title=f"Transaction Stream ({period_desc})",
             columns=["Invoice #", "Customer", "Payment Method", "Timestamp", "Amount"],
             rows=table_rows
         )
+
+        supp_today = {"total_sales": total_sales, "upi": upi_sales, "cash": cash_sales}
+        if is_privileged:
+            supp_today["gross_profit"] = gross_profit
 
         return AssistantQueryResponse(
             query=query,
@@ -259,11 +302,11 @@ def answer_business_question(
             actionable_recommendations=[
                 f"Ensure ₹{cash_sales:,.2f} physical cash is reconciled with the counter till before day close.",
                 f"UPI adoption is at {((upi_sales/total_sales)*100 if total_sales else 0):.0f}% — keep the counter QR code unobstructed.",
-                "Review detailed profit breakdown on the Analytics dashboard."
+                "Review detailed profit breakdown on the Analytics dashboard." if is_privileged else "Check the Cash Register drawer before shift handover."
             ],
             metric_definition="Daily Gross Sales = Sum of total_amount across all COMPLETED invoices created within the target date window.",
             date_range_explained=period_desc,
-            supporting_data={"total_sales": total_sales, "gross_profit": gross_profit, "upi": upi_sales, "cash": cash_sales},
+            supporting_data=supp_today,
             drilldown_route="/dashboard",
             data_limitation_notes="Based on finalized retail invoices. Pending drafts or cancelled tickets are excluded.",
             source_tables=["invoices", "invoice_items"]
@@ -296,6 +339,8 @@ def answer_business_question(
             break
 
     if matched_product and not any(k in q for k in ["profit", "top selling", "valuation", "reorder"]):
+        if not is_privileged and any(k in q for k in ["cost", "margin", "ಖರೀದಿ ಬೆಲೆ"]):
+            _require_privileged_assistant_role(role, "Product cost & margin analysis")
         p = matched_product
         margin = p.selling_price - p.purchase_cost
         margin_pct = (margin / p.selling_price * 100) if p.selling_price > 0 else 0.0
@@ -306,54 +351,77 @@ def answer_business_question(
             f"Extracted entity reference for product: '{p.name}' (SKU: {p.sku or 'N/A'}).",
             f"Audited inventory balances: Current on-hand stock is {p.current_stock} {p.unit}.",
             f"Evaluated safety buffer: Reorder threshold is set at {p.reorder_threshold} {p.unit}.",
-            f"Computed unit economics: Cost ₹{p.purchase_cost:,.2f}, Retail ₹{p.selling_price:,.2f}, Unit margin ₹{margin:,.2f} ({margin_pct:.1f}%)."
         ]
+        if is_privileged:
+            thinking_steps.append(f"Computed unit economics: Cost ₹{p.purchase_cost:,.2f}, Retail ₹{p.selling_price:,.2f}, Unit margin ₹{margin:,.2f} ({margin_pct:.1f}%).")
 
         if is_kn:
             exec_sum = f"{p.name}: ಪ್ರಸ್ತುತ ದಾಸ್ತಾನು {p.current_stock} {p.unit}, ಮಾರಾಟ ಬೆಲೆ ₹{p.selling_price:,.2f}."
+            cost_kn = (
+                f"• ಖರೀದಿ ಬೆಲೆ (Cost): **₹{p.purchase_cost:,.2f}**\n"
+                f"• ಮಾರಾಟ ಬೆಲೆ (MRP/Sell): **₹{p.selling_price:,.2f}**\n"
+                f"• ಪ್ರತಿ ಯುನಿಟ್ ಲಾಭ: **₹{margin:,.2f}** ({margin_pct:.1f}%)\n\n"
+                if is_privileged else f"• ಮಾರಾಟ ಬೆಲೆ (MRP/Sell): **₹{p.selling_price:,.2f}**\n\n"
+            )
             ans_text = (
                 f"**ವಸ್ತು ವಿವರಣೆ: {p.name}**\n\n"
                 f"• ವರ್ಗ: **{cat_name}**\n"
                 f"• ಪ್ರಸ್ತುತ ದಾಸ್ತಾನು: **{p.current_stock} {p.unit}** (ಮರುಆದೇಶ ಮಿತಿ: {p.reorder_threshold} {p.unit})\n"
-                f"• ಖರೀದಿ ಬೆಲೆ (Cost): **₹{p.purchase_cost:,.2f}**\n"
-                f"• ಮಾರಾಟ ಬೆಲೆ (MRP/Sell): **₹{p.selling_price:,.2f}**\n"
-                f"• ಪ್ರತಿ ಯುನಿಟ್ ಲಾಭ: **₹{margin:,.2f}** ({margin_pct:.1f}%)\n\n"
+                f"{cost_kn}"
                 + (f"⚠️ **ಎಚ್ಚರಿಕೆ:** ದಾಸ್ತಾನು ಮರುಆದೇಶ ಮಿತಿಗಿಂತ ಕಡಿಮೆಯಾಗಿದೆ! ತಕ್ಷಣ ಸಪ್ಲೈಯರ್‌ಗೆ ಆರ್ಡರ್ ಮಾಡಿ." if p.current_stock <= p.reorder_threshold else "✅ ದಾಸ್ತಾನು ಸಾಕಷ್ಟು ಪ್ರಮಾಣದಲ್ಲಿದೆ.")
             )
         else:
             exec_sum = f"{p.name}: Current on-hand stock is {p.current_stock} {p.unit} at ₹{p.selling_price:,.2f} retail price."
+            cost_en = (
+                f"• Unit Cost Price: **₹{p.purchase_cost:,.2f}**\n"
+                f"• Retail Selling Price: **₹{p.selling_price:,.2f}**\n"
+                f"• Margin Contribution: **₹{margin:,.2f}** per unit (**{margin_pct:.1f}%**)\n\n"
+                if is_privileged else f"• Retail Selling Price: **₹{p.selling_price:,.2f}**\n\n"
+            )
             ans_text = (
                 f"**Product Intelligence: {p.name}**\n\n"
                 f"• Category: **{cat_name}** | Unit: **{p.unit}**\n"
                 f"• On-Hand Stock: **{p.current_stock} {p.unit}** (Reorder Point: {p.reorder_threshold} {p.unit})\n"
-                f"• Unit Cost Price: **₹{p.purchase_cost:,.2f}**\n"
-                f"• Retail Selling Price: **₹{p.selling_price:,.2f}**\n"
-                f"• Margin Contribution: **₹{margin:,.2f}** per unit (**{margin_pct:.1f}%**)\n\n"
+                f"{cost_en}"
                 + (f"⚠️ **Low Stock Alert:** Current inventory is at or below the reorder threshold of {p.reorder_threshold} {p.unit}. Order replenishment promptly." if p.current_stock <= p.reorder_threshold else "✅ Healthy inventory level. Stock buffer is adequate.")
             )
 
         cards = [
             AssistantMetricCard(label="On-Hand Stock", value=f"{p.current_stock} {p.unit}", subtext=f"Reorder at {p.reorder_threshold} {p.unit}", status=stock_status),
             AssistantMetricCard(label="Selling Price", value=f"₹{p.selling_price:,.2f}", subtext="Retail MRP", status="neutral"),
-            AssistantMetricCard(label="Cost Price", value=f"₹{p.purchase_cost:,.2f}", subtext="Purchase WAC", status="neutral"),
-            AssistantMetricCard(label="Unit Margin", value=f"₹{margin:,.2f}", subtext=f"{margin_pct:.1f}% margin", status="positive")
         ]
+        if is_privileged:
+            cards.extend([
+                AssistantMetricCard(label="Cost Price", value=f"₹{p.purchase_cost:,.2f}", subtext="Purchase WAC", status="neutral"),
+                AssistantMetricCard(label="Unit Margin", value=f"₹{margin:,.2f}", subtext=f"{margin_pct:.1f}% margin", status="positive"),
+            ])
 
+        spec_rows = [
+            ["Product Name", p.name],
+            ["Category", cat_name],
+            ["SKU Code", p.sku or "Not assigned"],
+            ["Barcode / EAN", p.barcode or "None"],
+            ["Current Stock", f"{p.current_stock} {p.unit}"],
+            ["Safety Buffer (Reorder Point)", f"{p.reorder_threshold} {p.unit}"],
+        ]
+        if is_privileged:
+            spec_rows.append(["Unit Purchase Cost", f"₹{p.purchase_cost:,.2f}"])
+        spec_rows.extend([
+            ["Selling Price", f"₹{p.selling_price:,.2f}"],
+            ["Tax Rate (GST)", f"{p.tax_rate_percent}%"],
+        ])
         data_table = AssistantDataTable(
             title=f"Product Specifications: {p.name}",
             columns=["Attribute", "Value"],
-            rows=[
-                ["Product Name", p.name],
-                ["Category", cat_name],
-                ["SKU Code", p.sku or "Not assigned"],
-                ["Barcode / EAN", p.barcode or "None"],
-                ["Current Stock", f"{p.current_stock} {p.unit}"],
-                ["Safety Buffer (Reorder Point)", f"{p.reorder_threshold} {p.unit}"],
-                ["Unit Purchase Cost", f"₹{p.purchase_cost:,.2f}"],
-                ["Selling Price", f"₹{p.selling_price:,.2f}"],
-                ["Tax Rate (GST)", f"{p.tax_rate_percent}%"]
-            ]
+            rows=spec_rows
         )
+
+        recs = [
+            f"Place replenishment order if stock falls below {p.reorder_threshold} {p.unit}." if p.current_stock <= p.reorder_threshold else f"Stock for {p.name} is stable.",
+        ]
+        if is_privileged:
+            recs.append(f"Each unit sold adds ₹{margin:,.2f} ({margin_pct:.1f}%) directly to gross profits.")
+        recs.append("Edit product details or category mapping in the Products & Categories page." if is_privileged else "Refer to the POS billing screen for counter checkouts.")
 
         return AssistantQueryResponse(
             query=query,
@@ -366,12 +434,8 @@ def answer_business_question(
             answer_text=ans_text,
             metric_cards=cards,
             data_table=data_table,
-            actionable_recommendations=[
-                f"Place replenishment order if stock falls below {p.reorder_threshold} {p.unit}." if p.current_stock <= p.reorder_threshold else f"Stock for {p.name} is stable.",
-                f"Each unit sold adds ₹{margin:,.2f} ({margin_pct:.1f}%) directly to gross profits.",
-                "Edit product details or category mapping in the Products & Categories page."
-            ],
-            metric_definition="Unit Margin = Selling Price minus Purchase Cost Price. Margin % = (Unit Margin / Selling Price) * 100.",
+            actionable_recommendations=recs,
+            metric_definition="Unit Margin = Selling Price minus Purchase Cost Price. Margin % = (Unit Margin / Selling Price) * 100." if is_privileged else "On-Hand Stock and Retail Selling Price from the active SKU catalog.",
             date_range_explained="Live inventory ledger as of now",
             supporting_data={"product_id": p.id, "name": p.name, "stock": p.current_stock, "price": p.selling_price},
             drilldown_route="/inventory",
@@ -384,6 +448,7 @@ def answer_business_question(
     # -------------------------------------------------------------------------
     profit_keywords = ["profit", "gross margin", "margin", "how much did i earn", "earnings", "net profit", "ಲಾಭ", "ಗಳಿಕೆ", "ಮಾರ್ಜಿನ್"]
     if any(k in q for k in profit_keywords):
+        _require_privileged_assistant_role(role, "Profit & Margin P&L analysis")
         summary = get_financial_summary(db, business_id)
         thinking_steps = [
             f"Parsed natural language query for store profitability and margin decomposition.",
@@ -552,6 +617,7 @@ def answer_business_question(
     # -------------------------------------------------------------------------
     valuation_keywords = ["valuation", "worth", "inventory value", "how much stock", "total stock", "assets", "ದಾಸ್ತಾನು ಮೌಲ್ಯ", "ಆಸ್ತಿ", "ಒಟ್ಟು ಸರಕು"]
     if any(k in q for k in valuation_keywords):
+        _require_privileged_assistant_role(role, "Inventory valuation & asset capital")
         summary = get_financial_summary(db, business_id)
         prods = db.query(Product).filter(Product.business_id == business_id, Product.is_archived == False).all()
         categories = db.query(Category).filter(Category.business_id == business_id).all()
@@ -638,6 +704,7 @@ def answer_business_question(
     # -------------------------------------------------------------------------
     top_keywords = ["top selling", "best product", "highest sales", "highest profit", "best sellers", "popular", "fast moving", "ಹೆಚ್ಚು ಮಾರಾಟ", "ಜನಪ್ರಿಯ"]
     if any(k in q for k in top_keywords):
+        _require_privileged_assistant_role(role, "Product margin & profit ranking")
         perf = get_product_performance(db, business_id, limit=6)
         thinking_steps = [
             f"Parsed natural language query for product sales velocity and gross margin contribution.",
@@ -713,6 +780,7 @@ def answer_business_question(
     # -------------------------------------------------------------------------
     dead_keywords = ["dead stock", "slow moving", "unsold", "ageing", "aging", "dormant", "ನಿಷ್ಕ್ರಿಯ ಸರಕು", "ಮಾರಾಟವಾಗದ ಸರಕು"]
     if any(k in q for k in dead_keywords):
+        _require_privileged_assistant_role(role, "Dead stock & locked working capital")
         report = get_stock_ageing_report(db, business_id)
         thinking_steps = [
             f"Parsed natural language query for dormant inventory & working capital lockup.",
@@ -782,6 +850,7 @@ def answer_business_question(
     # -------------------------------------------------------------------------
     expense_keywords = ["expense", "rent", "salary", "salaries", "electricity", "bill", "spent", "overhead", "ಖರ್ಚು", "ಬಾಡಿಗೆ", "ವೇತನ", "ವಿದ್ಯುತ್"]
     if any(k in q for k in expense_keywords):
+        _require_privileged_assistant_role(role, "Operating expenses register")
         expenses = db.query(Expense).filter(Expense.business_id == business_id).order_by(Expense.expense_date.desc()).all()
         total_exp = sum(e.amount for e in expenses)
         
@@ -858,6 +927,7 @@ def answer_business_question(
     # -------------------------------------------------------------------------
     # Intent 10: Fallback / 360° Store Executive Health Overview
     # -------------------------------------------------------------------------
+    _require_privileged_assistant_role(role, "Store 360 executive financial overview")
     summary = get_financial_summary(db, business_id)
     customers = db.query(Customer).filter(Customer.business_id == business_id).all()
     due_customers = [c for c in customers if (c.outstanding_balance or 0.0) > 0.0]
