@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from "react";
-import { Product } from "../types";
+import {
+  DelaySimulationResult,
+  DemandSimulationResult,
+  PriceSimulationResult,
+  Product,
+} from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
+import { getErrorMessage } from "../utils/errors";
 import {
   Sliders, AlertTriangle, ArrowRight, IndianRupee, Clock,
   TrendingUp, TrendingDown, Layers, Play, RefreshCw, ShieldAlert,
@@ -24,21 +30,21 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
   const [selectedProductId, setSelectedProductId] = useState<string>("ALL");
   const [pricePercent, setPricePercent] = useState<number>(5);
   const [elasticity, setElasticity] = useState<number>(-1.2);
-  const [priceResult, setPriceResult] = useState<any | null>(null);
+  const [priceResult, setPriceResult] = useState<PriceSimulationResult | null>(null);
   const [priceLoading, setPriceLoading] = useState(false);
 
   // -------------------------------------------------------------
   // Scenario 2: Delay Simulation State
   // -------------------------------------------------------------
   const [delayDays, setDelayDays] = useState<number>(5);
-  const [delayResult, setDelayResult] = useState<any | null>(null);
+  const [delayResult, setDelayResult] = useState<DelaySimulationResult | null>(null);
   const [delayLoading, setDelayLoading] = useState(false);
 
   // -------------------------------------------------------------
   // Scenario 3: Demand Simulation State
   // -------------------------------------------------------------
   const [demandPercent, setDemandPercent] = useState<number>(25);
-  const [demandResult, setDemandResult] = useState<any | null>(null);
+  const [demandResult, setDemandResult] = useState<DemandSimulationResult | null>(null);
   const [demandLoading, setDemandLoading] = useState(false);
 
   // Load products for dropdown
@@ -61,8 +67,8 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
       const pidNum = pId === "ALL" ? undefined : parseInt(pId);
       const res = await api.simulatePrice(pidNum, pct, el);
       setPriceResult(res);
-    } catch (err: any) {
-      alert(err.message || "Failed to run price simulation");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to run price simulation"));
     } finally {
       setPriceLoading(false);
     }
@@ -74,8 +80,8 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
     try {
       const res = await api.simulateDelay(days);
       setDelayResult(res);
-    } catch (err: any) {
-      alert(err.message || "Failed to run delay simulation");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to run delay simulation"));
     } finally {
       setDelayLoading(false);
     }
@@ -87,8 +93,8 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
     try {
       const res = await api.simulateDemand(pct);
       setDemandResult(res);
-    } catch (err: any) {
-      alert(err.message || "Failed to run demand simulation");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to run demand simulation"));
     } finally {
       setDemandLoading(false);
     }
@@ -396,7 +402,7 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
 
                   {/* Mobile Product Results Cards (<md) */}
                   <div className="block md:hidden divide-y divide-slate-100 dark:divide-slate-800 -mx-4">
-                    {priceResult.product_results.map((item: any, idx: number) => (
+                    {priceResult.product_results.map((item, idx: number) => (
                       <div key={idx} className="p-3.5 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <span className="font-bold text-slate-900 dark:text-white text-xs">{item.product_name}</span>
@@ -441,7 +447,7 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {priceResult.product_results.map((item: any, idx: number) => (
+                        {priceResult.product_results.map((item, idx: number) => (
                           <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                             <td className="py-3 px-4 font-medium text-slate-900 dark:text-white">
                               {item.product_name}
@@ -639,7 +645,7 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
 
                   {/* Mobile Vulnerable Cards (<md) */}
                   <div className="block md:hidden divide-y divide-slate-100 dark:divide-slate-800 -mx-4">
-                    {(delayResult.vulnerable_products || delayResult.impacted_products).map((item: any, idx: number) => {
+                    {(delayResult.vulnerable_products || delayResult.impacted_products).map((item, idx: number) => {
                       const isCritical = item.risk_level === "CRITICAL" || item.projected_units_short > 0;
                       const isWarning = item.risk_level === "WARNING";
                       return (
@@ -698,7 +704,7 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {(delayResult.vulnerable_products || delayResult.impacted_products).map((item: any, idx: number) => {
+                        {(delayResult.vulnerable_products || delayResult.impacted_products).map((item, idx: number) => {
                           const isCritical = item.risk_level === "CRITICAL" || item.projected_units_short > 0;
                           const isWarning = item.risk_level === "WARNING";
                           return (
@@ -899,7 +905,7 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
 
                   {/* Mobile Critical Lines Cards (<md) */}
                   <div className="block md:hidden divide-y divide-slate-100 dark:divide-slate-800 -mx-4">
-                    {demandResult.critical_lines.map((line: any, idx: number) => {
+                    {demandResult.critical_lines.map((line, idx: number) => {
                       const isCritical = line.urgency === "CRITICAL";
                       const isHigh = line.urgency === "HIGH";
                       return (
@@ -959,7 +965,7 @@ export const SimulatorPage: React.FC<SimulatorPageProps> = ({ onNavigateTab }) =
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {demandResult.critical_lines.map((line: any, idx: number) => {
+                        {demandResult.critical_lines.map((line, idx: number) => {
                           const isCritical = line.urgency === "CRITICAL";
                           const isHigh = line.urgency === "HIGH";
                           return (

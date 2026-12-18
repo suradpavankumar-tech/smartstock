@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Float, Text, UniqueConstraint
+from decimal import Decimal
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Numeric, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -18,7 +19,8 @@ class Customer(Base):
     email = Column(String(255), nullable=True)
     address = Column(Text, nullable=True)
     gstin = Column(String(20), nullable=True)
-    outstanding_balance = Column(Float, default=0.0)
+    outstanding_balance = Column(Numeric(12, 2), default=Decimal("0.00"))
+    loyalty_points = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     business = relationship("Business", back_populates="customers")
@@ -32,11 +34,11 @@ class CustomerPayment(Base):
     id = Column(Integer, primary_key=True, index=True)
     business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     customer_id = Column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
-    amount = Column(Float, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
     payment_method = Column(String(32), default="CASH", nullable=False)
     reference_note = Column(Text, nullable=True)
     idempotency_key = Column(String(120), nullable=True, index=True)
-    unallocated_legacy_applied = Column(Float, default=0.0, nullable=False)
+    unallocated_legacy_applied = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     is_reversed = Column(Boolean, default=False, nullable=False, index=True)
     reversed_at = Column(DateTime, nullable=True)
     reversed_reason = Column(String(255), nullable=True)
@@ -66,7 +68,7 @@ class CustomerPaymentAllocation(Base):
     business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     payment_id = Column(Integer, ForeignKey("customer_payments.id", ondelete="CASCADE"), nullable=False, index=True)
     invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False, index=True)
-    allocated_amount = Column(Float, nullable=False)
+    allocated_amount = Column(Numeric(12, 2), nullable=False)
     created_at = Column(DateTime, default=_utc_now_naive)
 
     payment = relationship("CustomerPayment", back_populates="allocations")

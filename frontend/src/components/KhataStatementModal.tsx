@@ -4,6 +4,7 @@ import { X, Printer, MessageCircle, FileText, RotateCcw, AlertCircle } from "luc
 import { Customer, CustomerPayment, Invoice, Business, Role } from "../types";
 import { api } from "../services/api";
 import { buildWhatsAppUrl, openWhatsAppUrl, buildUpiPaymentLink } from "../utils/whatsapp";
+import { getErrorMessage } from "../utils/errors";
 
 interface KhataStatementModalProps {
   customer: Customer;
@@ -67,8 +68,8 @@ export const KhataStatementModal: React.FC<KhataStatementModalProps> = ({
       setReverseReason("");
       await refreshLedger();
       await onUpdated?.();
-    } catch (err: any) {
-      setActionError(err.message || "Failed to reverse payment");
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, "Failed to reverse payment"));
     } finally {
       setActionBusy(false);
     }

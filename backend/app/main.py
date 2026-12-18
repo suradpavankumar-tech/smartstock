@@ -37,6 +37,7 @@ from app.routers import (
     sync,
     audit,
     cash_drawer,
+    promos,
 )
 from app.models.business import Business
 from app.smartstock_ai.monitoring.proactive_engine import run_proactive_scan
@@ -160,3 +161,4 @@ app.include_router(anomalies.router, prefix=prefix)
 app.include_router(sync.router, prefix=prefix)
 app.include_router(audit.router, prefix=prefix)
 app.include_router(cash_drawer.router, prefix=prefix)
+app.include_router(promos.router, prefix=prefix)

@@ -1,10 +1,13 @@
 from collections import defaultdict
 from datetime import datetime
-from typing import Dict, List, Optional
+from decimal import Decimal
+from typing import Dict, List, Optional, Union
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.utils.money import HUNDRED, ZERO_MONEY, ZERO_QTY, as_float, money, qty, to_decimal
 
 from app.models.anomaly import AnomalyAlert, AnomalySeverityEnum, AnomalyStatusEnum
 from app.models.audit import AuditLog
@@ -17,11 +20,13 @@ from app.models.invoice import (
     InvoiceItemBatchAllocation,
     InvoiceStatusEnum,
     PaymentMethodEnum,
+    PromoCode,
     SalesReturn,
     SalesReturnItem,
 )
 from app.models.product import Product
 from app.schemas.invoice import InvoiceCreate, SalesReturnCreate
+from app.services.promo_service import validate_and_compute_promo_discount
 from app.services.inventory_service import (
     _persist_or_defer_negative_stock_alert,
     add_batch_stock,
@@ -152,11 +157,10 @@ def _create_sale_invoice_once(
                     )
 
             # 2. Aggregate requested qty per product and lock products in canonical ID order
-            requested_by_product: Dict[int, float] = defaultdict(float)
+            requested_by_product: Dict[int, Decimal] = defaultdict(lambda: ZERO_QTY)
             for item_in in data.items:
-                requested_by_product[item_in.product_id] = round(
-                    requested_by_product[item_in.product_id] + float(item_in.quantity),
-                    4,
+                requested_by_product[item_in.product_id] = qty(
+                    requested_by_product[item_in.product_id] + qty(item_in.quantity)
                 )
 
             locked_products: Dict[int, Product] = {}
@@ -185,13 +189,13 @@ def _create_sale_invoice_once(
             for pid, total_req_qty in requested_by_product.items():
                 product = locked_products[pid]
                 saleable_qty, expired_qty = breakdown.get(pid, (float(product.current_stock or 0.0), 0.0))
-                if saleable_qty + 1e-6 < total_req_qty:
+                if saleable_qty + 1e-6 < float(total_req_qty):
                     if expired_qty > 0:
                         exc = HTTPException(
                             status_code=status.HTTP_400_BAD_REQUEST,
                             detail=(
                                 f"Insufficient non-expired stock for '{product.name}'. "
-                                f"Saleable: {saleable_qty}, Expired: {expired_qty}, Requested: {total_req_qty}"
+                                f"Saleable: {saleable_qty}, Expired: {expired_qty}, Requested: {as_float(total_req_qty, 3)}"
                             ),
                         )
                     else:
@@ -199,7 +203,7 @@ def _create_sale_invoice_once(
                             status_code=status.HTTP_400_BAD_REQUEST,
                             detail=(
                                 f"Insufficient stock for '{product.name}'. "
-                                f"Current: {product.current_stock}, Requested: {total_req_qty}"
+                                f"Current: {product.current_stock}, Requested: {as_float(total_req_qty, 3)}"
                             ),
                         )
                     _persist_or_defer_negative_stock_alert(
@@ -207,7 +211,7 @@ def _create_sale_invoice_once(
                         business_id=business_id,
                         product_id=product.id,
                         description=(
-                            f"Attempted to sell {total_req_qty} units of {product.name} with "
+                            f"Attempted to sell {as_float(total_req_qty, 3)} units of {product.name} with "
                             f"saleable stock {saleable_qty} (expired: {expired_qty})"
                         ),
                         exc=exc,
@@ -215,29 +219,32 @@ def _create_sale_invoice_once(
                     raise exc
 
             # 3. Validate & compute invoice totals (allocating invoice-level discount before GST)
-            subtotal = 0.0
-            total_tax = 0.0
-            total_cost = 0.0
-            line_discount_total = 0.0
+            subtotal = ZERO_MONEY
+            total_tax = ZERO_MONEY
+            total_cost = ZERO_MONEY
+            line_discount_total = ZERO_MONEY
             prelim_items = []
 
             for item_in in data.items:
                 product = locked_products[item_in.product_id]
-                line_subtotal = round(float(item_in.quantity) * float(item_in.unit_price), 2)
-                line_discount = round(min(line_subtotal, max(0.0, float(item_in.discount_amount or 0.0))), 2)
-                base_after_line = round(max(0.0, line_subtotal - line_discount), 2)
-                tax_rate = float(product.tax_rate_percent or 0.0) if tax_mode == TaxModeEnum.REGULAR_GST else 0.0
-                line_cost = round(float(item_in.quantity) * float(product.purchase_cost or 0.0), 2)
+                q_dec = qty(item_in.quantity)
+                u_price = money(item_in.unit_price)
+                u_cost = money(product.purchase_cost)
+                line_subtotal = money(q_dec * u_price)
+                line_discount = money(min(line_subtotal, max(ZERO_MONEY, money(item_in.discount_amount))))
+                base_after_line = money(max(ZERO_MONEY, line_subtotal - line_discount))
+                tax_rate = money(product.tax_rate_percent) if tax_mode == TaxModeEnum.REGULAR_GST else ZERO_MONEY
+                line_cost = money(q_dec * u_cost)
 
-                subtotal = round(subtotal + line_subtotal, 2)
-                total_cost = round(total_cost + line_cost, 2)
-                line_discount_total = round(line_discount_total + line_discount, 2)
+                subtotal = money(subtotal + line_subtotal)
+                total_cost = money(total_cost + line_cost)
+                line_discount_total = money(line_discount_total + line_discount)
 
                 prelim_items.append({
                     "product": product,
-                    "quantity": float(item_in.quantity),
-                    "unit_price": float(item_in.unit_price),
-                    "unit_cost": float(product.purchase_cost or 0.0),
+                    "quantity": q_dec,
+                    "unit_price": u_price,
+                    "unit_cost": u_cost,
                     "line_subtotal": line_subtotal,
                     "line_discount": line_discount,
                     "base_after_line": base_after_line,
@@ -245,65 +252,7 @@ def _create_sale_invoice_once(
                     "total_cost": line_cost,
                 })
 
-            # 4. Proportionally allocate overall invoice discount across line items before computing GST
-            net_after_line_discounts = round(max(0.0, subtotal - line_discount_total), 2)
-            overall_discount = round(min(net_after_line_discounts, max(0.0, float(data.discount_amount or 0.0))), 2)
-            total_discount = round(min(subtotal, overall_discount + line_discount_total), 2)
-
-            positive_indices = [idx for idx, it in enumerate(prelim_items) if it["base_after_line"] > 0]
-            remaining_extra_disc = overall_discount
-            invoice_items_to_create = []
-            final_total = 0.0
-
-            for idx, it in enumerate(prelim_items):
-                if overall_discount > 0 and net_after_line_discounts > 0 and idx in positive_indices:
-                    if idx == positive_indices[-1]:
-                        extra_disc = round(min(it["base_after_line"], remaining_extra_disc), 2)
-                    else:
-                        extra_disc = round(overall_discount * (it["base_after_line"] / net_after_line_discounts), 2)
-                        extra_disc = round(min(it["base_after_line"], min(remaining_extra_disc, extra_disc)), 2)
-                        remaining_extra_disc = round(remaining_extra_disc - extra_disc, 2)
-                else:
-                    extra_disc = 0.0
-
-                effective_line_discount = round(it["line_discount"] + extra_disc, 2)
-                taxable_amount = round(max(0.0, it["line_subtotal"] - effective_line_discount), 2)
-                line_tax = round((taxable_amount * it["tax_rate_percent"]) / 100.0, 2)
-                line_total = round(taxable_amount + line_tax, 2)
-
-                total_tax = round(total_tax + line_tax, 2)
-                final_total = round(final_total + line_total, 2)
-
-                invoice_items_to_create.append({
-                    "product": it["product"],
-                    "quantity": it["quantity"],
-                    "unit_price": it["unit_price"],
-                    "unit_cost": it["unit_cost"],
-                    "discount_amount": effective_line_discount,
-                    "tax_rate_percent": it["tax_rate_percent"],
-                    "tax_amount": line_tax,
-                    "total_amount": line_total,
-                    "total_cost": it["total_cost"],
-                })
-
-            final_total = max(0.0, round(final_total, 2))
-            cgst = round(total_tax / 2.0, 2)
-            sgst = round(total_tax - cgst, 2)
-
-            if subtotal > 0 and (total_discount / subtotal) > 0.25:
-                discount_percent = (total_discount / subtotal) * 100
-                db.add(
-                    AnomalyAlert(
-                        business_id=business_id,
-                        alert_type="EXCESSIVE_DISCOUNT",
-                        severity=AnomalySeverityEnum.MEDIUM,
-                        description=f"High discount rate of {discount_percent:.1f}% applied on invoice subtotal ₹{subtotal:.2f}",
-                        entity_type="invoice",
-                        status=AnomalyStatusEnum.PENDING_REVIEW,
-                    )
-                )
-
-            # 5. Resolve or auto-register Customer & Khata balance
+            # 3b. Resolve or auto-register Customer first so promo & loyalty rules apply before GST allocation
             customer_id = data.customer_id
             customer = prelocked_customer
             if customer is not None:
@@ -333,7 +282,8 @@ def _create_sale_invoice_once(
                         business_id=business_id,
                         name=display_name,
                         phone=clean_phone,
-                        outstanding_balance=0.0,
+                        outstanding_balance=ZERO_MONEY,
+                        loyalty_points=ZERO_MONEY,
                         created_at=datetime.utcnow(),
                     )
                     db.add(customer)
@@ -341,16 +291,125 @@ def _create_sale_invoice_once(
 
                 customer_id = customer.id
 
+            # 4. Validate promo code & loyalty point redemption, then proportionally allocate overall discounts before GST
+            net_after_line_discounts = money(max(ZERO_MONEY, subtotal - line_discount_total))
+            manual_overall_discount = money(min(net_after_line_discounts, max(ZERO_MONEY, money(data.discount_amount))))
+
+            applied_promo: Optional[PromoCode] = None
+            applied_promo_code_str: Optional[str] = None
+            promo_discount = ZERO_MONEY
+            remaining_after_manual = money(max(ZERO_MONEY, net_after_line_discounts - manual_overall_discount))
+
+            if data.promo_code and data.promo_code.strip():
+                applied_promo, raw_promo_disc = validate_and_compute_promo_discount(
+                    db=db,
+                    business_id=business_id,
+                    code=data.promo_code,
+                    order_amount=net_after_line_discounts,
+                    lock=True,
+                )
+                promo_discount = money(min(remaining_after_manual, raw_promo_disc))
+                applied_promo_code_str = applied_promo.code
+                applied_promo.times_used = int(applied_promo.times_used or 0) + 1
+
+            requested_loyalty_pts = money(max(ZERO_MONEY, money(data.redeem_loyalty_points)))
+            loyalty_points_redeemed = ZERO_MONEY
+            loyalty_discount = ZERO_MONEY
+            remaining_after_promo = money(max(ZERO_MONEY, remaining_after_manual - promo_discount))
+
+            if requested_loyalty_pts > ZERO_MONEY:
+                if customer is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Customer selection is required to redeem loyalty points",
+                    )
+                available_pts = money(customer.loyalty_points or ZERO_MONEY)
+                if requested_loyalty_pts > available_pts:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Insufficient loyalty points: available {float(available_pts):.2f}, "
+                            f"requested {float(requested_loyalty_pts):.2f}"
+                        ),
+                    )
+                loyalty_points_redeemed = money(min(requested_loyalty_pts, remaining_after_promo))
+                loyalty_discount = loyalty_points_redeemed
+                customer.loyalty_points = money(max(ZERO_MONEY, available_pts - loyalty_points_redeemed))
+
+            overall_discount = money(
+                min(net_after_line_discounts, manual_overall_discount + promo_discount + loyalty_discount)
+            )
+            total_discount = money(min(subtotal, overall_discount + line_discount_total))
+
+            positive_indices = [idx for idx, it in enumerate(prelim_items) if it["base_after_line"] > ZERO_MONEY]
+            remaining_extra_disc = overall_discount
+            invoice_items_to_create = []
+            final_total = ZERO_MONEY
+
+            for idx, it in enumerate(prelim_items):
+                if overall_discount > ZERO_MONEY and net_after_line_discounts > ZERO_MONEY and idx in positive_indices:
+                    if idx == positive_indices[-1]:
+                        extra_disc = money(min(it["base_after_line"], remaining_extra_disc))
+                    else:
+                        extra_disc = money(overall_discount * (it["base_after_line"] / net_after_line_discounts))
+                        extra_disc = money(min(it["base_after_line"], min(remaining_extra_disc, extra_disc)))
+                        remaining_extra_disc = money(remaining_extra_disc - extra_disc)
+                else:
+                    extra_disc = ZERO_MONEY
+
+                effective_line_discount = money(it["line_discount"] + extra_disc)
+                taxable_amount = money(max(ZERO_MONEY, it["line_subtotal"] - effective_line_discount))
+                line_tax = money((taxable_amount * it["tax_rate_percent"]) / HUNDRED)
+                line_total = money(taxable_amount + line_tax)
+
+                total_tax = money(total_tax + line_tax)
+                final_total = money(final_total + line_total)
+
+                invoice_items_to_create.append({
+                    "product": it["product"],
+                    "quantity": it["quantity"],
+                    "unit_price": it["unit_price"],
+                    "unit_cost": it["unit_cost"],
+                    "discount_amount": effective_line_discount,
+                    "tax_rate_percent": it["tax_rate_percent"],
+                    "tax_amount": line_tax,
+                    "total_amount": line_total,
+                    "total_cost": it["total_cost"],
+                })
+
+            final_total = max(ZERO_MONEY, money(final_total))
+            cgst = money(total_tax / Decimal("2"))
+            sgst = money(total_tax - cgst)
+
+            if subtotal > ZERO_MONEY and (total_discount / subtotal) > Decimal("0.25"):
+                discount_percent = (total_discount / subtotal) * HUNDRED
+                db.add(
+                    AnomalyAlert(
+                        business_id=business_id,
+                        alert_type="EXCESSIVE_DISCOUNT",
+                        severity=AnomalySeverityEnum.MEDIUM,
+                        description=f"High discount rate of {float(discount_percent):.1f}% applied on invoice subtotal ₹{as_float(subtotal):.2f}",
+                        entity_type="invoice",
+                        status=AnomalyStatusEnum.PENDING_REVIEW,
+                    )
+                )
+
+            # 5. Update Khata credit balance & award loyalty points (1 point per ₹100 net total)
+            loyalty_points_earned = ZERO_MONEY
+            if customer is not None and final_total > ZERO_MONEY:
+                loyalty_points_earned = money(final_total / HUNDRED)
+                customer.loyalty_points = money(to_decimal(customer.loyalty_points) + loyalty_points_earned)
+
             if data.payment_method == PaymentMethodEnum.CREDIT:
-                raw_paid = float(data.paid_amount) if data.paid_amount is not None else 0.0
-                actual_paid = round(max(0.0, min(final_total, raw_paid)), 2)
-                credit_due = round(max(0.0, final_total - actual_paid), 2)
+                raw_paid = money(data.paid_amount) if data.paid_amount is not None else ZERO_MONEY
+                actual_paid = money(max(ZERO_MONEY, min(final_total, raw_paid)))
+                credit_due = money(max(ZERO_MONEY, final_total - actual_paid))
                 if customer:
-                    customer.outstanding_balance = round((customer.outstanding_balance or 0.0) + credit_due, 2)
-                payment_status = "PAID" if credit_due == 0 else ("PARTIAL" if actual_paid > 0 else "DUE")
+                    customer.outstanding_balance = money(to_decimal(customer.outstanding_balance) + credit_due)
+                payment_status = "PAID" if credit_due == ZERO_MONEY else ("PARTIAL" if actual_paid > ZERO_MONEY else "DUE")
             else:
                 actual_paid = final_total
-                credit_due = 0.0
+                credit_due = ZERO_MONEY
                 payment_status = "PAID"
 
             # 6. Persist invoice & allocate batches via FEFO
@@ -362,20 +421,26 @@ def _create_sale_invoice_once(
                 customer_name=data.customer_name or (customer.name if customer else None),
                 customer_phone=data.customer_phone or (customer.phone if customer else None),
                 created_by_user_id=user_id,
-                subtotal=round(subtotal, 2),
-                discount_amount=round(total_discount, 2),
-                tax_amount=round(total_tax, 2),
+                subtotal=money(subtotal),
+                discount_amount=money(total_discount),
+                tax_amount=money(total_tax),
                 cgst_amount=cgst,
                 sgst_amount=sgst,
-                igst_amount=0.0,
+                igst_amount=ZERO_MONEY,
                 total_amount=final_total,
-                total_cost=round(total_cost, 2),
+                total_cost=money(total_cost),
                 paid_amount=actual_paid,
                 credit_amount=credit_due,
                 payment_method=data.payment_method,
                 payment_status=payment_status,
                 status=InvoiceStatusEnum.COMPLETED,
                 idempotency_key=clean_key,
+                promo_code_id=applied_promo.id if applied_promo else None,
+                promo_code=applied_promo_code_str,
+                promo_discount_amount=promo_discount,
+                loyalty_points_earned=loyalty_points_earned,
+                loyalty_points_redeemed=loyalty_points_redeemed,
+                loyalty_discount_amount=loyalty_discount,
                 notes=data.notes,
                 created_at=datetime.utcnow(),
             )
@@ -405,9 +470,9 @@ def _create_sale_invoice_once(
                     db=db,
                     business_id=business_id,
                     product=prod,
-                    quantity_needed=item_data["quantity"],
+                    quantity_needed=as_float(item_data["quantity"], 3),
                     movement_type=MovementTypeEnum.SALE,
-                    unit_cost=item_data["unit_cost"],
+                    unit_cost=as_float(item_data["unit_cost"], 2),
                     reference_type="invoice",
                     reference_id=invoice_number,
                     reason="POS Retail Sale (FEFO)",
@@ -420,9 +485,9 @@ def _create_sale_invoice_once(
                             invoice_id=invoice.id,
                             invoice_item_id=inv_item.id,
                             batch_id=batch_obj.id,
-                            quantity_allocated=alloc_qty,
-                            quantity_returned=0.0,
-                            unit_cost=float(batch_obj.purchase_cost or item_data["unit_cost"]),
+                            quantity_allocated=qty(alloc_qty),
+                            quantity_returned=ZERO_QTY,
+                            unit_cost=money(batch_obj.purchase_cost if batch_obj.purchase_cost is not None else item_data["unit_cost"]),
                             created_at=datetime.utcnow(),
                         )
                     )
@@ -437,7 +502,7 @@ def _settle_item_allocations_reverse(
     business_id: int,
     user_id: int,
     ordered_lines: List[InvoiceItem],
-    qty_to_settle: float,
+    qty_to_settle: Union[float, Decimal],
     restock: bool,
     reason_text: str,
     ref_type: str,
@@ -450,10 +515,9 @@ def _settle_item_allocations_reverse(
     inventory so a subsequent cancellation cannot re-credit damaged units. Synthetic ``RETURN-*``
     batches are minted ONLY for true pre-WP-01 legacy lines that have zero allocation records.
     """
-    if not ordered_lines or qty_to_settle <= 1e-6:
+    remaining = qty(qty_to_settle)
+    if not ordered_lines or remaining <= ZERO_QTY:
         return None
-
-    remaining = round(float(qty_to_settle), 4)
     last_batch_id: Optional[int] = None
     product_id = ordered_lines[0].product_id
 
@@ -482,19 +546,19 @@ def _settle_item_allocations_reverse(
             has_any_allocs = True
 
         for alloc in allocations:
-            if remaining <= 1e-6:
+            if remaining <= ZERO_QTY:
                 break
-            restorable = round(max(0.0, float(alloc.quantity_allocated) - float(alloc.quantity_returned)), 4)
-            if restorable <= 1e-6:
+            restorable = qty(max(ZERO_QTY, qty(alloc.quantity_allocated) - qty(alloc.quantity_returned)))
+            if restorable <= ZERO_QTY:
                 continue
-            take = round(min(remaining, restorable), 4)
+            take = qty(min(remaining, restorable))
             if restock:
                 batch_obj, _mv = add_batch_stock(
                     db=db,
                     business_id=business_id,
                     product=prod,
-                    quantity=take,
-                    unit_cost=float(inv_item.unit_cost),
+                    quantity=as_float(take, 3),
+                    unit_cost=as_float(inv_item.unit_cost, 2),
                     movement_type=MovementTypeEnum.SALE_RETURN,
                     target_batch_id=alloc.batch_id,
                     reference_type=ref_type,
@@ -503,15 +567,15 @@ def _settle_item_allocations_reverse(
                     user_id=user_id,
                 )
                 last_batch_id = batch_obj.id
-            alloc.quantity_returned = round(float(alloc.quantity_returned) + take, 4)
-            remaining = round(max(0.0, remaining - take), 4)
+            alloc.quantity_returned = qty(to_decimal(alloc.quantity_returned) + qty(take))
+            remaining = qty(remaining - qty(take))
 
-        if remaining <= 1e-6:
+        if remaining <= ZERO_QTY:
             break
 
     db.flush()
 
-    if remaining > 1e-4:
+    if remaining > Decimal("0.001"):
         if has_any_allocs:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -523,8 +587,8 @@ def _settle_item_allocations_reverse(
                 db=db,
                 business_id=business_id,
                 product=prod,
-                quantity=remaining,
-                unit_cost=float(ordered_lines[0].unit_cost),
+                quantity=as_float(remaining, 3),
+                unit_cost=as_float(ordered_lines[0].unit_cost, 2),
                 movement_type=MovementTypeEnum.SALE_RETURN,
                 batch_number=f"RETURN-{ref_id}",
                 reference_type=ref_type,
@@ -641,13 +705,13 @@ def cancel_sale_invoice(
                         )
                 else:
                     # Legacy pre-WP-01 line: exclude all prior returned items (restocked OR damaged)
-                    already_returned = min(float(item.quantity), prior_returns_all.get(item.product_id, 0.0))
-                    prior_returns_all[item.product_id] = round(
-                        max(0.0, prior_returns_all.get(item.product_id, 0.0) - already_returned),
-                        4,
+                    already_returned = min(qty(item.quantity), qty(prior_returns_all.get(item.product_id, ZERO_QTY)))
+                    prior_returns_all[item.product_id] = max(
+                        ZERO_QTY,
+                        qty(qty(prior_returns_all.get(item.product_id, ZERO_QTY)) - already_returned),
                     )
-                    qty_left = round(float(item.quantity) - already_returned, 4)
-                    if qty_left > 1e-6:
+                    qty_left = qty(qty(item.quantity) - already_returned)
+                    if qty_left > ZERO_QTY:
                         _settle_item_allocations_reverse(
                             db=db,
                             business_id=business_id,
@@ -662,19 +726,41 @@ def cancel_sale_invoice(
 
             invoice.status = InvoiceStatusEnum.CANCELLED
             invoice.cancelled_reason = reason
-            if invoice.payment_method == PaymentMethodEnum.CREDIT or (invoice.credit_amount or 0.0) > 0:
+            if invoice.payment_method == PaymentMethodEnum.CREDIT or money(invoice.credit_amount) > ZERO_MONEY:
                 invoice.payment_status = "CANCELLED"
 
             # Reverse remaining open Khata credit due cleanly (using pre-locked Customer)
             if invoice.payment_method == PaymentMethodEnum.CREDIT and invoice.customer_id:
                 if cust:
                     reversal = (
-                        float(invoice.credit_amount)
-                        if invoice.credit_amount is not None and invoice.credit_amount > 0
-                        else 0.0
+                        money(invoice.credit_amount)
+                        if invoice.credit_amount is not None and money(invoice.credit_amount) > ZERO_MONEY
+                        else ZERO_MONEY
                     )
-                    cust.outstanding_balance = max(0.0, round((cust.outstanding_balance or 0.0) - reversal, 2))
-                    invoice.credit_amount = 0.0
+                    cust.outstanding_balance = max(ZERO_MONEY, money(to_decimal(cust.outstanding_balance) - reversal))
+                    invoice.credit_amount = ZERO_MONEY
+
+            # Reverse loyalty points earned/redeemed and promo code usage count
+            if invoice.customer_id and cust:
+                earned_pts = money(invoice.loyalty_points_earned or ZERO_MONEY)
+                redeemed_pts = money(invoice.loyalty_points_redeemed or ZERO_MONEY)
+                if earned_pts > ZERO_MONEY or redeemed_pts > ZERO_MONEY:
+                    cust.loyalty_points = max(
+                        ZERO_MONEY,
+                        money(to_decimal(cust.loyalty_points) + redeemed_pts - earned_pts),
+                    )
+            if invoice.promo_code_id:
+                used_promo = (
+                    db.query(PromoCode)
+                    .filter(
+                        PromoCode.id == invoice.promo_code_id,
+                        PromoCode.business_id == business_id,
+                    )
+                    .with_for_update()
+                    .first()
+                )
+                if used_promo:
+                    used_promo.times_used = max(0, int(used_promo.times_used or 0) - 1)
 
             # Check repeated cancellations today via AuditLog timestamp (plus this cancellation = +1)
             today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -843,43 +929,41 @@ def _create_sales_return_once(
                     detail=f"Cannot process return on a {invoice.status.value} invoice",
                 )
 
-            invoiced_by_pid: Dict[int, float] = defaultdict(float)
+            invoiced_by_pid: Dict[int, Decimal] = defaultdict(lambda: ZERO_QTY)
             items_by_pid: Dict[int, List[InvoiceItem]] = defaultdict(list)
             for ii in invoice.items:
-                invoiced_by_pid[ii.product_id] = round(invoiced_by_pid[ii.product_id] + float(ii.quantity), 4)
+                invoiced_by_pid[ii.product_id] = qty(invoiced_by_pid[ii.product_id] + qty(ii.quantity))
                 items_by_pid[ii.product_id].append(ii)
 
-            prior_returned_by_pid: Dict[int, float] = defaultdict(float)
-            prior_refunded = 0.0
+            prior_returned_by_pid: Dict[int, Decimal] = defaultdict(lambda: ZERO_QTY)
+            prior_refunded = ZERO_MONEY
             for ret in invoice.returns:
-                prior_refunded = round(prior_refunded + float(ret.refund_amount or 0.0), 2)
+                prior_refunded = money(prior_refunded + money(ret.refund_amount))
                 for r_item in ret.items:
-                    prior_returned_by_pid[r_item.product_id] = round(
-                        prior_returned_by_pid[r_item.product_id] + float(r_item.quantity),
-                        4,
+                    prior_returned_by_pid[r_item.product_id] = qty(
+                        prior_returned_by_pid[r_item.product_id] + qty(r_item.quantity)
                     )
 
-            requested_by_pid: Dict[int, float] = defaultdict(float)
+            requested_by_pid: Dict[int, Decimal] = defaultdict(lambda: ZERO_QTY)
             for req_item in data.items:
                 if req_item.product_id not in invoiced_by_pid:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Product ID {req_item.product_id} was not part of invoice {invoice.invoice_number}",
                     )
-                requested_by_pid[req_item.product_id] = round(
-                    requested_by_pid[req_item.product_id] + float(req_item.quantity),
-                    4,
+                requested_by_pid[req_item.product_id] = qty(
+                    requested_by_pid[req_item.product_id] + qty(req_item.quantity)
                 )
 
             for pid, req_qty in requested_by_pid.items():
-                already = prior_returned_by_pid.get(pid, 0.0)
-                max_returnable = round(invoiced_by_pid[pid] - already, 4)
-                if req_qty > max_returnable + 1e-6:
+                already = prior_returned_by_pid.get(pid, ZERO_QTY)
+                max_returnable = qty(invoiced_by_pid[pid] - already)
+                if req_qty > max_returnable:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=(
-                            f"Return quantity {req_qty} exceeds remaining returnable quantity "
-                            f"{max_returnable} for product ID {pid}"
+                            f"Return quantity {as_float(req_qty, 3)} exceeds remaining returnable quantity "
+                            f"{as_float(max_returnable, 3)} for product ID {pid}"
                         ),
                     )
 
@@ -890,7 +974,7 @@ def _create_sales_return_once(
                 return_number=return_number,
                 idempotency_key=clean_key,
                 created_by_user_id=user_id,
-                refund_amount=0.0,
+                refund_amount=ZERO_MONEY,
                 reason=data.reason.strip(),
                 notes=data.notes,
                 created_at=datetime.utcnow(),
@@ -898,20 +982,22 @@ def _create_sales_return_once(
             db.add(sales_return)
             db.flush()
 
-            sum_line_totals = sum(float(ii.total_amount) for ii in invoice.items)
-            net_ratio = (float(invoice.total_amount) / sum_line_totals) if sum_line_totals > 0 else 1.0
-            total_refund = 0.0
+            sum_line_totals = sum((money(ii.total_amount) for ii in invoice.items), ZERO_MONEY)
+            net_ratio = (money(invoice.total_amount) / sum_line_totals) if sum_line_totals > ZERO_MONEY else Decimal("1")
+            total_refund = ZERO_MONEY
 
             for req_item in data.items:
                 pid = req_item.product_id
+                req_qty_dec = qty(req_item.quantity)
                 matched_lines = items_by_pid[pid]
+                line_amt_sum = sum((money(ii.total_amount) for ii in matched_lines), ZERO_MONEY)
+                line_qty_sum = sum((qty(ii.quantity) for ii in matched_lines), ZERO_QTY)
                 avg_effective_unit = (
-                    sum(float(ii.total_amount) for ii in matched_lines)
-                    / max(1e-9, sum(float(ii.quantity) for ii in matched_lines))
+                    (line_amt_sum / line_qty_sum) if line_qty_sum > ZERO_QTY else ZERO_MONEY
                 ) * net_ratio
-                refund_unit = round(avg_effective_unit, 2)
-                refund_sub = round(refund_unit * float(req_item.quantity), 2)
-                total_refund = round(total_refund + refund_sub, 2)
+                refund_unit = money(avg_effective_unit)
+                refund_sub = money(refund_unit * req_qty_dec)
+                total_refund = money(total_refund + refund_sub)
 
                 restock_flag = (req_item.restock_inventory or "YES").strip().upper()
                 should_restock = restock_flag == "YES"
@@ -920,7 +1006,7 @@ def _create_sales_return_once(
                     business_id=business_id,
                     user_id=user_id,
                     ordered_lines=list(reversed(matched_lines)),
-                    qty_to_settle=float(req_item.quantity),
+                    qty_to_settle=req_qty_dec,
                     restock=should_restock,
                     reason_text=f"Sales Return ({return_number}): {data.reason}",
                     ref_type="sales_return",
@@ -932,30 +1018,31 @@ def _create_sales_return_once(
                         sales_return_id=sales_return.id,
                         product_id=pid,
                         batch_id=settled_batch_id if should_restock else None,
-                        quantity=round(float(req_item.quantity), 4),
+                        quantity=req_qty_dec,
                         refund_unit_price=refund_unit,
                         refund_subtotal=refund_sub,
                         restock_inventory="YES" if should_restock else "NO",
                     )
                 )
 
-            max_remaining_refund = round(max(0.0, float(invoice.total_amount) - prior_refunded), 2)
-            total_refund = round(min(max_remaining_refund, max(0.0, total_refund)), 2)
+            max_remaining_refund = max(ZERO_MONEY, money(money(invoice.total_amount) - prior_refunded))
+            total_refund = min(max_remaining_refund, max(ZERO_MONEY, total_refund))
             sales_return.refund_amount = total_refund
 
-            if invoice.credit_amount and invoice.credit_amount > 0 and invoice.customer_id:
-                credit_reduction = round(min(float(invoice.credit_amount), total_refund), 2)
-                invoice.credit_amount = round(max(0.0, float(invoice.credit_amount) - credit_reduction), 2)
+            if invoice.credit_amount is not None and money(invoice.credit_amount) > ZERO_MONEY and invoice.customer_id:
+                inv_credit = money(invoice.credit_amount)
+                credit_reduction = min(inv_credit, total_refund)
+                invoice.credit_amount = max(ZERO_MONEY, money(inv_credit - credit_reduction))
                 if cust:
-                    cust.outstanding_balance = round(max(0.0, float(cust.outstanding_balance or 0.0) - credit_reduction), 2)
-                if invoice.credit_amount <= 0.01:
-                    invoice.payment_status = "REFUNDED" if float(invoice.paid_amount or 0.0) <= 0.01 else "PAID"
+                    cust.outstanding_balance = max(ZERO_MONEY, money(to_decimal(cust.outstanding_balance) - credit_reduction))
+                if invoice.credit_amount <= Decimal("0.01"):
+                    invoice.payment_status = "REFUNDED" if money(invoice.paid_amount) <= Decimal("0.01") else "PAID"
 
             db.flush()
             all_returned = True
             for pid, total_invoiced in invoiced_by_pid.items():
-                returned_now = prior_returned_by_pid.get(pid, 0.0) + requested_by_pid.get(pid, 0.0)
-                if returned_now + 1e-4 < total_invoiced:
+                returned_now = qty(prior_returned_by_pid.get(pid, ZERO_QTY) + requested_by_pid.get(pid, ZERO_QTY))
+                if returned_now + Decimal("0.001") < total_invoiced:
                     all_returned = False
                     break
             if all_returned:

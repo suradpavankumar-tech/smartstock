@@ -67,3 +67,8 @@ htmlcov/
 # Vercel
 .vercel/
 .vercel
+
+# Playwright E2E reports & artifacts
+frontend/test-results/
+frontend/playwright-report/
+frontend/playwright/.cache/

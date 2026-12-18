@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
 import { Business, Customer, Invoice } from "../types";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -17,8 +16,9 @@ import {
   RefreshCw,
   MessageCircle,
   Pencil,
-  ShieldCheck,
   CheckCircle2,
+  Tag,
+  Award,
 } from "lucide-react";
 import {
   buildWhatsAppUrl,
@@ -26,6 +26,10 @@ import {
   buildKhataReminderWhatsAppMessage,
 } from "../utils/whatsapp";
 import { KhataStatementModal } from "../components/KhataStatementModal";
+import { getErrorMessage } from "../utils/errors";
+import { CustomerFormModal, CustomerFormState } from "../features/customers/CustomerFormModal";
+import { CustomerPaymentModal } from "../features/customers/CustomerPaymentModal";
+import { PromoManagementModal } from "../features/customers/PromoManagementModal";
 
 type AccountTab = "ALL" | "DUE" | "CLEAR";
 
@@ -55,7 +59,7 @@ export const CustomersPage: React.FC = () => {
   const [customerModalError, setCustomerModalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<CustomerFormState>({
     name: "",
     phone: "",
     email: "",
@@ -76,6 +80,10 @@ export const CustomersPage: React.FC = () => {
 
   const [statementCustomer, setStatementCustomer] = useState<Customer | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
+  const [showPromoModal, setShowPromoModal] = useState(false);
+
+  const canManagePromos =
+    currentBusiness?.role === "OWNER" || currentBusiness?.role === "MANAGER";
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -91,8 +99,8 @@ export const CustomersPage: React.FC = () => {
       const data = await api.getCustomers(debouncedSearch || undefined);
       setCustomers(data);
       return data;
-    } catch (err: any) {
-      setError(err.message || "Failed to load customers");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load customers"));
       return [];
     } finally {
       setLoading(false);
@@ -155,8 +163,8 @@ export const CustomersPage: React.FC = () => {
       setEditingCustomer(null);
       setForm({ name: "", phone: "", email: "", address: "", gstin: "" });
       await fetchCustomers();
-    } catch (err: any) {
-      setCustomerModalError(err.message || "Failed to save customer");
+    } catch (err: unknown) {
+      setCustomerModalError(getErrorMessage(err, "Failed to save customer"));
     } finally {
       setSubmitting(false);
     }
@@ -304,8 +312,8 @@ export const CustomersPage: React.FC = () => {
       });
       setPaymentCustomer(null);
       await fetchCustomers();
-    } catch (err: any) {
-      setPaymentError(err.message || "Failed to record payment");
+    } catch (err: unknown) {
+      setPaymentError(getErrorMessage(err, "Failed to record payment"));
     } finally {
       setSubmitting(false);
     }
@@ -408,6 +416,17 @@ export const CustomersPage: React.FC = () => {
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-[#5EEAD4]" : ""}`} />
             </button>
+
+            {canManagePromos && (
+              <button
+                type="button"
+                onClick={() => setShowPromoModal(true)}
+                className="liquid-btn-secondary px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Tag className="w-3.5 h-3.5 text-[#A78BFA]" />
+                <span>Promo Codes</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -796,6 +815,10 @@ export const CustomersPage: React.FC = () => {
                             GSTIN: {c.gstin}
                           </span>
                         )}
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#A78BFA]/12 text-[#A78BFA] border border-[#A78BFA]/25 text-[10.5px] font-semibold tabular-nums">
+                          <Award className="w-3 h-3" />
+                          <span>{(c.loyalty_points || 0).toFixed(2)} pts</span>
+                        </span>
                       </div>
 
                       <div className="flex items-center justify-end gap-1.5 pt-1">
@@ -935,16 +958,22 @@ export const CustomersPage: React.FC = () => {
                         </td>
 
                         <td className="px-3 py-3.5 text-center whitespace-nowrap">
-                          {isDue ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#FBBF24]/12 text-[#FBBF24] border border-[#FBBF24]/35">
-                              {isKn ? "ಬಾಕಿ ಇದೆ (Due)" : "Due"}
+                          <div className="inline-flex flex-col items-center gap-1">
+                            {isDue ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#FBBF24]/12 text-[#FBBF24] border border-[#FBBF24]/35">
+                                {isKn ? "ಬಾಕಿ ಇದೆ (Due)" : "Due"}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#6EE7B7]/12 text-[#6EE7B7] border border-[#6EE7B7]/35">
+                                <CheckCircle2 className="w-3 h-3" />
+                                {isKn ? "ಚುಕ್ತಾ (Clear)" : "Clear"}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#A78BFA] tabular-nums">
+                              <Award className="w-2.5 h-2.5" />
+                              {(c.loyalty_points || 0).toFixed(2)} pts
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#6EE7B7]/12 text-[#6EE7B7] border border-[#6EE7B7]/35">
-                              <CheckCircle2 className="w-3 h-3" />
-                              {isKn ? "ಚುಕ್ತಾ (Clear)" : "Clear"}
-                            </span>
-                          )}
+                          </div>
                         </td>
 
                         <td className="px-5 sm:px-6 py-3.5 text-right whitespace-nowrap">
@@ -1011,356 +1040,45 @@ export const CustomersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Add / Edit Customer Modal (Portalled) */}
-      {showCustomerModal &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-md w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    {editingCustomer ? (
-                      <Pencil className="w-4 h-4" />
-                    ) : (
-                      <Users className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-[#F8FAFC]">
-                      {editingCustomer ? "Edit Customer Profile" : "Add Customer"}
-                    </h2>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Contact info for GST billing, WhatsApp receipts & Khata ledger.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCustomerModal(false)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close customer modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <CustomerFormModal
+        isOpen={showCustomerModal}
+        editingCustomer={editingCustomer}
+        form={form}
+        setForm={setForm}
+        submitting={submitting}
+        error={customerModalError}
+        cancelLabel={t("cancel")}
+        onSubmit={handleSaveCustomer}
+        onClose={() => setShowCustomerModal(false)}
+      />
 
-              {customerModalError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{customerModalError}</span>
-                </div>
-              )}
+      <CustomerPaymentModal
+        paymentCustomer={paymentCustomer}
+        customerOpenInvoices={customerOpenInvoices}
+        loadingOpenInvoices={loadingOpenInvoices}
+        selectedInvoiceId={selectedInvoiceId}
+        setSelectedInvoiceId={setSelectedInvoiceId}
+        paymentAmount={paymentAmount}
+        setPaymentAmount={setPaymentAmount}
+        paymentMethod={paymentMethod}
+        setPaymentMethod={setPaymentMethod}
+        paymentNote={paymentNote}
+        setPaymentNote={setPaymentNote}
+        paymentError={paymentError}
+        paymentTargetMax={paymentTargetMax}
+        allocationPreview={allocationPreview}
+        submitting={submitting}
+        cancelLabel={t("cancel")}
+        formatMoney={formatMoney}
+        getInvoiceOpenDue={getInvoiceOpenDue}
+        onSubmit={handleRecordPayment}
+        onClose={() => setPaymentCustomer(null)}
+      />
 
-              <form onSubmit={handleSaveCustomer} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Full Customer Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    placeholder="e.g., Basavaraj Angadi"
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Mobile Number
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="9845012345"
-                      value={form.phone}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                      className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs font-mono text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      GSTIN (B2B)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="29XXXXX0000X1ZX"
-                      value={form.gstin}
-                      onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-                      className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs font-mono text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Email Address (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    placeholder="customer@example.com"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Address / Village / Landmark
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Main Bazaar, Haveri"
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="pt-3 flex justify-end gap-2.5 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setShowCustomerModal(false)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    {t("cancel")}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {submitting
-                      ? "Saving..."
-                      : editingCustomer
-                      ? "Save Changes"
-                      : "Save Customer"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Receive Khata Payment Modal (Portalled) */}
-      {paymentCustomer &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-md w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#6EE7B7]/15 border border-[#6EE7B7]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <IndianRupee className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-[#F8FAFC]">
-                      Receive Khata Payment
-                    </h2>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Settlement for{" "}
-                      <strong className="text-[#F8FAFC]">{paymentCustomer.name}</strong>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPaymentCustomer(null)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close payment modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-3.5 bg-[#FBBF24]/12 border border-[#FBBF24]/35 rounded-xl flex justify-between items-center">
-                <div>
-                  <div className="text-[10.5px] uppercase tracking-wider text-[#FBBF24] font-semibold">
-                    Total Pending Due
-                  </div>
-                  <div className="text-[11px] text-[#A1AEBB] mt-0.5">
-                    Current Khata balance
-                  </div>
-                </div>
-                <div className="text-xl font-black font-mono text-[#FBBF24] tabular-nums">
-                  {formatMoney(paymentCustomer.outstanding_balance)}
-                </div>
-              </div>
-
-              {paymentError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{paymentError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleRecordPayment} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Allocation Target
-                  </label>
-                  <select
-                    value={selectedInvoiceId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === "FIFO") {
-                        setSelectedInvoiceId("FIFO");
-                        setPaymentAmount(paymentCustomer.outstanding_balance.toFixed(2));
-                      } else {
-                        const invId = Number(val);
-                        setSelectedInvoiceId(invId);
-                        const inv = customerOpenInvoices.find((i) => i.id === invId);
-                        if (inv) {
-                          setPaymentAmount(
-                            Math.min(getInvoiceOpenDue(inv), paymentCustomer.outstanding_balance).toFixed(2)
-                          );
-                        }
-                      }
-                    }}
-                    disabled={loadingOpenInvoices}
-                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                  >
-                    <option value="FIFO">
-                      Oldest Invoices First (FIFO Auto-Allocation)
-                    </option>
-                    {customerOpenInvoices.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.invoice_number} — Due ₹{getInvoiceOpenDue(inv).toFixed(2)} ({inv.payment_status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
-                      Amount Received (₹) *
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPaymentAmount((paymentTargetMax * 0.5).toFixed(2))
-                        }
-                        className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[10px] text-[#A1AEBB] hover:text-[#F8FAFC]"
-                      >
-                        50%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPaymentAmount(paymentTargetMax.toFixed(2))
-                        }
-                        className="px-2 py-0.5 rounded-md bg-[#6EE7B7]/12 border border-[#6EE7B7]/35 text-[10px] font-semibold text-[#6EE7B7]"
-                      >
-                        Full Due
-                      </button>
-                    </div>
-                  </div>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A1AEBB] font-bold">
-                      ₹
-                    </span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      max={paymentTargetMax}
-                      required
-                      value={paymentAmount}
-                      onChange={(e) => setPaymentAmount(e.target.value)}
-                      className="w-full pl-7 pr-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-sm font-mono font-bold text-[#F8FAFC] tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                {(allocationPreview.lines.length > 0 || allocationPreview.legacyAmount > 0) && (
-                  <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-1">
-                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[#A1AEBB]">
-                      Allocation Preview
-                    </div>
-                    {allocationPreview.lines.map((line) => (
-                      <div key={line.label} className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#F8FAFC] font-medium">
-                          {line.label}{" "}
-                          <span className="text-[9px] text-[#5EEAD4]">({line.resultingStatus})</span>
-                        </span>
-                        <span className="font-mono text-[#6EE7B7]">
-                          ₹{line.amount.toFixed(2)}
-                        </span>
-                      </div>
-                    ))}
-                    {allocationPreview.legacyAmount > 0 && (
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#A1AEBB]">Legacy Uninvoiced Balance</span>
-                        <span className="font-mono text-[#6EE7B7]">
-                          ₹{allocationPreview.legacyAmount.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Payment Mode
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {["CASH", "UPI", "BANK_TRANSFER"].map((method) => (
-                      <button
-                        key={method}
-                        type="button"
-                        onClick={() => setPaymentMethod(method)}
-                        className={`py-2 text-xs font-semibold rounded-xl border transition-all ${
-                          paymentMethod === method
-                            ? "bg-[#5EEAD4]/15 text-[#6EE7B7] border-[#5EEAD4]/40 font-bold"
-                            : "border-white/[0.12] bg-[#080B10]/50 text-[#A1AEBB] hover:text-[#F8FAFC]"
-                        }`}
-                      >
-                        {method === "BANK_TRANSFER" ? "Bank" : method}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Notes / Receipt Reference (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Paid via PhonePe / cash at counter"
-                    value={paymentNote}
-                    onChange={(e) => setPaymentNote(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#080B10]/85 border border-white/[0.14] rounded-xl text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="pt-3 flex justify-end gap-2.5 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentCustomer(null)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    {t("cancel")}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50 flex items-center gap-1.5"
-                  >
-                    <IndianRupee className="w-3.5 h-3.5" />
-                    <span>{submitting ? "Recording..." : "Record Payment"}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      <PromoManagementModal
+        isOpen={showPromoModal}
+        onClose={() => setShowPromoModal(false)}
+      />
 
       {/* Khata Statement Modal (Portalled inside KhataStatementModal) */}
       {statementCustomer && (

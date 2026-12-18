@@ -8,6 +8,7 @@ import { StockMovement, ProductBatch, Product } from "../types";
 import { useLanguage } from "../context/LanguageContext";
 import { BarcodeStickerModal } from "../components/BarcodeStickerModal";
 import { KannadaText } from "../components/common/KannadaText";
+import { getErrorMessage } from "../utils/errors";
 
 export const InventoryPage: React.FC = () => {
   const { t, language, tData, formatDateLocalized } = useLanguage();
@@ -71,8 +72,8 @@ export const InventoryPage: React.FC = () => {
       setAdjustNotes("");
       setQuantityChange(0);
       loadData();
-    } catch (err: any) {
-      setAdjustError(err.message || "Failed to record manual adjustment");
+    } catch (err: unknown) {
+      setAdjustError(getErrorMessage(err, "Failed to record manual adjustment"));
     }
   };
 

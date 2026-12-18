@@ -5,10 +5,16 @@ import {
   StockAgeingReport, ProductForecastReport, ForecastItemDetail,
   ReorderRecommendation, ReconciliationSession, ReconciliationItem,
   AnomalyAlert, AuditLog, AuditSummary, AssistantResponse, CashShift,
-  Gstr1ReportOut, AgentCapabilities, AgentChatResponse, AgentChatTurn,
+  Gstr1ReportOut, Gstr3bReportOut, AgentCapabilities, AgentChatResponse, AgentChatTurn,
   AIModeType, AILanguageType, AIRuntime, AIConversation, AIMessage,
   AIChatResponse, AIApproval, AIAlert, AIBriefing, AIDocument,
-  AIMemory, AIWorkflow, AIObservability, AISpecialistTrace
+  AIMemory, AIWorkflow, AIObservability, AISpecialistTrace,
+  RegisterRequest, AuthSessionResponse, ProductCreateRequest, ProductUpdateRequest,
+  CsvImportPreviewResult, CsvImportExecuteResult, LowStockAlert, InvoiceCreateRequest,
+  SupplierCreateRequest, SupplierUpdateRequest, PurchaseOrderCreateRequest, PurchaseReceiveRequest,
+  CustomerCreateRequest, ExpenseCreateRequest, DelaySimulationResult, DemandSimulationResult,
+  PriceSimulationResult, AIWorkflowRunResult, OfflineQueueItem, SyncPushResponse, SyncStatusResponse,
+  PromoCode, PromoCodeCreateRequest, PromoCodeUpdateRequest, PromoValidateResponse
 } from "../types";
 
 const API_BASE_URL =
@@ -16,6 +22,8 @@ const API_BASE_URL =
   (import.meta.env.PROD ? "/api/v1" : "http://localhost:8000/api/v1");
 
 class ApiService {
+  private refreshPromise: Promise<string | null> | null = null;
+
   private getHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -31,10 +39,46 @@ class ApiService {
     return headers;
   }
 
+  private async refreshAccessToken(): Promise<string | null> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+    this.refreshPromise = (async () => {
+      try {
+        const headers: Record<string, string> = {};
+        const businessId = localStorage.getItem("smartstock_active_business_id");
+        if (businessId) {
+          headers["X-Business-ID"] = businessId;
+        }
+        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+          headers,
+        });
+        if (!res.ok) {
+          return null;
+        }
+        const data = (await res.json()) as { access_token?: string };
+        if (data.access_token) {
+          localStorage.setItem("smartstock_token", data.access_token);
+          window.dispatchEvent(new CustomEvent("auth:refreshed", { detail: data.access_token }));
+          return data.access_token;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+    return this.refreshPromise;
+  }
+
   private async rawFetch(
     endpoint: string,
     options: RequestInit = {},
-    includeJsonContentType: boolean = true
+    includeJsonContentType: boolean = true,
+    retryOnAuthFailure: boolean = true
   ): Promise<Response> {
     const url = `${API_BASE_URL}${endpoint}`;
     const headers: Record<string, string> = {
@@ -45,9 +89,37 @@ class ApiService {
       delete headers["Content-Type"];
     }
 
+    const skipRefresh =
+      endpoint.startsWith("/auth/login") ||
+      endpoint.startsWith("/auth/register") ||
+      endpoint.startsWith("/auth/refresh") ||
+      endpoint.startsWith("/auth/logout") ||
+      endpoint.startsWith("/auth/invitations/accept");
+
     try {
-      const response = await fetch(url, { ...options, headers });
-      if (response.status === 401) {
+      const response = await fetch(url, {
+        ...options,
+        credentials: options.credentials ?? "include",
+        headers,
+      });
+      if (response.status === 401 && !skipRefresh) {
+        if (retryOnAuthFailure) {
+          const newToken = await this.refreshAccessToken();
+          if (newToken) {
+            return this.rawFetch(
+              endpoint,
+              {
+                ...options,
+                headers: {
+                  ...((options.headers as Record<string, string>) || {}),
+                  Authorization: `Bearer ${newToken}`,
+                },
+              },
+              includeJsonContentType,
+              false
+            );
+          }
+        }
         localStorage.removeItem("smartstock_token");
         window.dispatchEvent(new Event("auth:logout"));
         throw new Error("Session expired. Please log in again.");
@@ -58,7 +130,9 @@ class ApiService {
           const errJson = await response.json();
           if (errJson.detail) {
             if (Array.isArray(errJson.detail)) {
-              errorDetail = errJson.detail.map((d: any) => d.msg || JSON.stringify(d)).join(", ");
+              errorDetail = (errJson.detail as Array<{ msg?: string }>)
+                .map((d) => d.msg || JSON.stringify(d))
+                .join(", ");
             } else if (typeof errJson.detail === "string") {
               errorDetail = errJson.detail;
             } else {
@@ -69,8 +143,8 @@ class ApiService {
         throw new Error(errorDetail);
       }
       return response;
-    } catch (err: any) {
-      if (err.name === "TypeError" && err.message.includes("fetch")) {
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "TypeError" && err.message.includes("fetch")) {
         throw new Error("Network unavailable. Please check your internet connection.");
       }
       throw err;
@@ -90,7 +164,7 @@ class ApiService {
     });
   }
 
-  async register(data: any): Promise<{ access_token: string; user_id: number; business_id: number; role: string; business_name: string }> {
+  async register(data: RegisterRequest): Promise<AuthSessionResponse> {
     return this.request("/auth/register", {
       method: "POST",
       body: JSON.stringify(data),
@@ -124,6 +198,17 @@ class ApiService {
       method: "POST",
       body: JSON.stringify(data),
     });
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await fetch(`${API_BASE_URL}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } catch {
+      // Best-effort cookie cleanup
+    }
   }
 
   // --- Business Profile & Staff ---
@@ -191,14 +276,14 @@ class ApiService {
     return this.request(`/products/${qs}`);
   }
 
-  async createProduct(data: any): Promise<Product> {
+  async createProduct(data: ProductCreateRequest): Promise<Product> {
     return this.request("/products/", {
       method: "POST",
       body: JSON.stringify(data),
     });
   }
 
-  async updateProduct(id: number, data: any): Promise<Product> {
+  async updateProduct(id: number, data: ProductUpdateRequest): Promise<Product> {
     return this.request(`/products/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
@@ -209,7 +294,7 @@ class ApiService {
     return this.request(`/products/${id}`, { method: "DELETE" });
   }
 
-  async previewProductsCSV(file: File): Promise<any> {
+  async previewProductsCSV(file: File): Promise<CsvImportPreviewResult> {
     const formData = new FormData();
     formData.append("file", file);
     const res = await this.rawFetch(
@@ -220,7 +305,7 @@ class ApiService {
     return res.json();
   }
 
-  async executeProductsCSV(file: File): Promise<any> {
+  async executeProductsCSV(file: File): Promise<CsvImportExecuteResult> {
     const formData = new FormData();
     formData.append("file", file);
     const res = await this.rawFetch(
@@ -268,7 +353,7 @@ class ApiService {
     });
   }
 
-  async getLowStockAlerts(): Promise<any[]> {
+  async getLowStockAlerts(): Promise<LowStockAlert[]> {
     return this.request("/inventory/low-stock");
   }
 
@@ -287,7 +372,7 @@ class ApiService {
   }
 
   // --- Point of Sale & Billing ---
-  async createInvoice(data: any): Promise<Invoice> {
+  async createInvoice(data: InvoiceCreateRequest): Promise<Invoice> {
     return this.request("/invoices/", {
       method: "POST",
       body: JSON.stringify(data),
@@ -332,14 +417,14 @@ class ApiService {
     return this.request("/suppliers/");
   }
 
-  async createSupplier(data: any): Promise<Supplier> {
+  async createSupplier(data: SupplierCreateRequest): Promise<Supplier> {
     return this.request("/suppliers/", {
       method: "POST",
       body: JSON.stringify(data),
     });
   }
 
-  async updateSupplier(id: number, data: any): Promise<Supplier> {
+  async updateSupplier(id: number, data: SupplierUpdateRequest): Promise<Supplier> {
     return this.request(`/suppliers/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
@@ -357,14 +442,14 @@ class ApiService {
     return this.request(`/purchases/orders${qs}`);
   }
 
-  async createPurchaseOrder(data: any): Promise<PurchaseOrder> {
+  async createPurchaseOrder(data: PurchaseOrderCreateRequest): Promise<PurchaseOrder> {
     return this.request("/purchases/orders", {
       method: "POST",
       body: JSON.stringify(data),
     });
   }
 
-  async receivePurchaseOrder(poId: number, data: any): Promise<PurchaseOrder> {
+  async receivePurchaseOrder(poId: number, data: PurchaseReceiveRequest): Promise<PurchaseOrder> {
     return this.request(`/purchases/orders/${poId}/receive`, {
       method: "POST",
       body: JSON.stringify(data),
@@ -377,7 +462,7 @@ class ApiService {
     return this.request(`/customers/${qs}`);
   }
 
-  async createCustomer(data: any): Promise<Customer> {
+  async createCustomer(data: CustomerCreateRequest): Promise<Customer> {
     return this.request("/customers/", {
       method: "POST",
       body: JSON.stringify(data),
@@ -431,7 +516,7 @@ class ApiService {
     return this.request("/expenses/");
   }
 
-  async createExpense(data: any): Promise<Expense> {
+  async createExpense(data: ExpenseCreateRequest): Promise<Expense> {
     return this.request("/expenses/", {
       method: "POST",
       body: JSON.stringify(data),
@@ -513,6 +598,25 @@ class ApiService {
     window.URL.revokeObjectURL(downloadUrl);
   }
 
+  async getGstr3bReport(month?: string): Promise<Gstr3bReportOut> {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+    return this.request(`/analytics/gstr3b-report${qs}`);
+  }
+
+  async downloadGstr3bCsv(month?: string): Promise<void> {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+    const resp = await this.rawFetch(`/analytics/gstr3b-export/csv${qs}`, { method: "GET" }, false);
+    const blob = await resp.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    a.download = `GSTR3B_Monthly_Summary_${month || "current"}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(downloadUrl);
+  }
+
   // --- Forecasting & ML ---
   async getForecastingOverview(): Promise<ProductForecastReport[]> {
     return this.request("/forecasting/overview");
@@ -572,15 +676,15 @@ class ApiService {
   }
 
   // --- Business Scenario Simulator ---
-  async simulateDelay(delayDays: number = 5): Promise<any> {
+  async simulateDelay(delayDays: number = 5): Promise<DelaySimulationResult> {
     return this.request(`/simulator/delay?delay_days=${delayDays}`);
   }
 
-  async simulateDemand(changePercent: number = 20): Promise<any> {
+  async simulateDemand(changePercent: number = 20): Promise<DemandSimulationResult> {
     return this.request(`/simulator/demand?change_percent=${changePercent}`);
   }
 
-  async simulatePrice(productId?: number, priceChangePercent: number = 5, elasticity: number = -1.2): Promise<any> {
+  async simulatePrice(productId?: number, priceChangePercent: number = 5, elasticity: number = -1.2): Promise<PriceSimulationResult> {
     const qs = productId ? `&product_id=${productId}` : "";
     return this.request(`/simulator/price?price_change_percent=${priceChangePercent}&elasticity=${elasticity}${qs}`);
   }
@@ -740,8 +844,8 @@ class ApiService {
           processRawEvent(rawEvent);
         }
       }
-    } catch (err: any) {
-      if (signal?.aborted || err?.name === "AbortError") {
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
         throw new DOMException("Stream aborted", "AbortError");
       }
       throw err;
@@ -765,7 +869,7 @@ class ApiService {
   async approveAiAction(
     approvalId: number,
     note?: string,
-    editedPayload?: Record<string, any>
+    editedPayload?: Record<string, unknown>
   ): Promise<AIApproval> {
     return this.request(`/ai/approvals/${approvalId}/approve`, {
       method: "POST",
@@ -873,7 +977,7 @@ class ApiService {
     });
   }
 
-  async runAiWorkflow(workflowId: number): Promise<any> {
+  async runAiWorkflow(workflowId: number): Promise<AIWorkflowRunResult> {
     return this.request(`/ai/workflows/${workflowId}/run`, {
       method: "POST",
     });
@@ -902,14 +1006,14 @@ class ApiService {
   }
 
   // --- Offline Sync & Audit ---
-  async pushSyncQueue(items: any[]): Promise<any> {
+  async pushSyncQueue(items: OfflineQueueItem[]): Promise<SyncPushResponse> {
     return this.request("/sync/push", {
       method: "POST",
       body: JSON.stringify({ items }),
     });
   }
 
-  async getSyncStatus(): Promise<any> {
+  async getSyncStatus(): Promise<SyncStatusResponse> {
     return this.request("/sync/status");
   }
 
@@ -961,6 +1065,38 @@ class ApiService {
     a.click();
     window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
+  }
+
+  async getPromos(activeOnly?: boolean): Promise<PromoCode[]> {
+    const qs = activeOnly === undefined ? "" : `?active_only=${activeOnly}`;
+    return this.request(`/promos/${qs}`);
+  }
+
+  async createPromo(data: PromoCodeCreateRequest): Promise<PromoCode> {
+    return this.request("/promos/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updatePromo(promoId: number, data: PromoCodeUpdateRequest): Promise<PromoCode> {
+    return this.request(`/promos/${promoId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deletePromo(promoId: number): Promise<{ message: string; deleted: boolean; promo_id: number }> {
+    return this.request(`/promos/${promoId}`, {
+      method: "DELETE",
+    });
+  }
+
+  async validatePromo(code: string, orderAmount: number): Promise<PromoValidateResponse> {
+    return this.request("/promos/validate", {
+      method: "POST",
+      body: JSON.stringify({ code, order_amount: orderAmount }),
+    });
   }
 }
 

@@ -6,6 +6,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { useAuth } from "../context/AuthContext";
 import { KannadaText } from "../components/common/KannadaText";
 import { buildWhatsAppUrl, openWhatsAppUrl } from "../utils/whatsapp";
+import { getErrorMessage } from "../utils/errors";
 import {
   Truck,
   Plus,
@@ -84,8 +85,8 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       ]);
       setSuppliers(sups);
       setPurchaseOrders(pos);
-    } catch (err: any) {
-      setError(err.message || "Failed to load wholesale suppliers");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load wholesale suppliers"));
     } finally {
       setLoading(false);
     }
@@ -290,8 +291,8 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       setShowFormModal(false);
       setEditingSupplier(null);
       await fetchData();
-    } catch (err: any) {
-      setModalError(err.message || "Failed to save supplier profile");
+    } catch (err: unknown) {
+      setModalError(getErrorMessage(err, "Failed to save supplier profile"));
     } finally {
       setSubmitting(false);
     }
@@ -310,8 +311,8 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       await api.deleteSupplier(deleteTarget.id);
       setDeleteTarget(null);
       await fetchData();
-    } catch (err: any) {
-      setDeleteError(err.message || "Failed to delete supplier");
+    } catch (err: unknown) {
+      setDeleteError(getErrorMessage(err, "Failed to delete supplier"));
     } finally {
       setDeleteSubmitting(false);
     }

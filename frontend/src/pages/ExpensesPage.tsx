@@ -3,6 +3,7 @@ import { Expense } from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
 import { KannadaText } from "../components/common/KannadaText";
+import { getErrorMessage } from "../utils/errors";
 import {
   Wallet, Plus, Search, Tag, RefreshCw, X, AlertCircle, Trash2,
   Download, Coffee, Truck, Zap, Home, Users, Package, Wrench,
@@ -178,8 +179,8 @@ export const ExpensesPage: React.FC = () => {
     try {
       const data = await api.getExpenses();
       setExpenses(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load expenses");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load expenses"));
     } finally {
       setLoading(false);
     }
@@ -239,8 +240,8 @@ export const ExpensesPage: React.FC = () => {
       setShowAddModal(false);
       resetForm();
       await fetchExpenses();
-    } catch (err: any) {
-      setModalError(err.message || "Failed to record expense");
+    } catch (err: unknown) {
+      setModalError(getErrorMessage(err, "Failed to record expense"));
     } finally {
       setSubmitting(false);
     }
@@ -253,8 +254,8 @@ export const ExpensesPage: React.FC = () => {
     try {
       await api.deleteExpense(id);
       setExpenses((prev) => prev.filter((e) => e.id !== id));
-    } catch (err: any) {
-      setError(err.message || "Failed to delete expense");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to delete expense"));
     } finally {
       setDeletingId(null);
     }

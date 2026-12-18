@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { AuditLog, AuditSummary, StaffMember } from "../types";
 import { api } from "../services/api";
+import { getErrorMessage } from "../utils/errors";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { EmptyState } from "../components/EmptyState";
@@ -82,7 +83,7 @@ export const AuditPage: React.FC = () => {
     setError(null);
     try {
       const { date_from, date_to } = getDateRange();
-      const params: any = {
+      const params: Parameters<typeof api.getAuditLogs>[0] = {
         limit: 150,
       };
 
@@ -100,8 +101,8 @@ export const AuditPage: React.FC = () => {
 
       const data = await api.getAuditLogs(params);
       setLogs(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load audit logs");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load audit logs"));
     } finally {
       setLoading(false);
     }
@@ -185,8 +186,8 @@ export const AuditPage: React.FC = () => {
       await api.downloadAuditCSV({
         high_risk_only: categoryFilter === "HIGH_RISK",
       });
-    } catch (err: any) {
-      alert(err.message || "Failed to download audit logs CSV");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to download audit logs CSV"));
     } finally {
       setExporting(false);
     }
@@ -194,7 +195,7 @@ export const AuditPage: React.FC = () => {
 
   // Helper: Format human-friendly description for an audit log
   const formatEventNarrative = (log: AuditLog) => {
-    let details: Record<string, any> = {};
+    let details: Record<string, string | number | boolean | null | undefined> = {};
     try {
       if (log.details_json) {
         details = JSON.parse(log.details_json);

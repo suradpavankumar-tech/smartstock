@@ -12,7 +12,8 @@ from app.schemas.analytics import (
     ProductPerformancePoint,
     CategoryPerformancePoint,
     StockAgeingReportOut,
-    Gstr1ReportOut
+    Gstr1ReportOut,
+    Gstr3bReportOut,
 )
 from app.dependencies import require_roles, TenantContext
 from app.services.analytics_service import (
@@ -22,7 +23,9 @@ from app.services.analytics_service import (
     get_category_performance,
     get_stock_ageing_report,
     get_gstr1_report,
-    export_gstr1_csv_string
+    export_gstr1_csv_string,
+    get_gstr3b_report,
+    export_gstr3b_csv_string,
 )
 
 router = APIRouter(prefix="/analytics", tags=["Financial Analytics & Reports"])
@@ -118,6 +121,45 @@ def gstr1_export_csv(
         gstin=ctx.business.gstin
     )
     filename = f"GSTR1_{ctx.business.name.replace(' ', '_')}_{report.summary.start_date}_to_{report.summary.end_date}.csv"
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        }
+    )
+
+
+@router.get("/gstr3b-report", response_model=Gstr3bReportOut)
+def gstr3b_report(
+    month: Optional[str] = Query(None, description="YYYY-MM period, defaults to current month"),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
+    db: Session = Depends(get_db)
+):
+    return get_gstr3b_report(
+        db=db,
+        business_id=ctx.business.id,
+        month_str=month
+    )
+
+
+@router.get("/gstr3b-export/csv")
+def gstr3b_export_csv(
+    month: Optional[str] = Query(None, description="YYYY-MM period, defaults to current month"),
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
+    db: Session = Depends(get_db)
+):
+    report = get_gstr3b_report(
+        db=db,
+        business_id=ctx.business.id,
+        month_str=month
+    )
+    csv_content = export_gstr3b_csv_string(
+        report=report,
+        shop_name=ctx.business.name,
+        gstin=ctx.business.gstin
+    )
+    filename = f"GSTR3B_{ctx.business.name.replace(' ', '_')}_{report.month}.csv"
     return Response(
         content=csv_content,
         media_type="text/csv",

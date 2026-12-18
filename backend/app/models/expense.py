@@ -1,6 +1,7 @@
 import enum
 from datetime import datetime, date
-from sqlalchemy import Column, Integer, String, DateTime, Date, Enum, ForeignKey, Float, Text
+from decimal import Decimal
+from sqlalchemy import Column, Integer, String, DateTime, Date, Enum, ForeignKey, Numeric, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -21,7 +22,7 @@ class Expense(Base):
     business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     category = Column(Enum(ExpenseCategoryEnum), default=ExpenseCategoryEnum.OTHER, nullable=False)
     title = Column(String(255), nullable=False)
-    amount = Column(Float, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
     payment_method = Column(String(50), default="CASH")
     expense_date = Column(Date, default=date.today, index=True)
     notes = Column(Text, nullable=True)

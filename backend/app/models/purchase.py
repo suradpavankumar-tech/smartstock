@@ -1,6 +1,7 @@
 import enum
 from datetime import datetime, date
-from sqlalchemy import Column, Integer, String, DateTime, Date, Enum, ForeignKey, Float, Text, UniqueConstraint
+from decimal import Decimal
+from sqlalchemy import Column, Integer, String, DateTime, Date, Enum, ForeignKey, Numeric, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -43,9 +44,9 @@ class PurchaseOrder(Base):
     expected_delivery_date = Column(Date, nullable=True)
     received_date = Column(Date, nullable=True)
     
-    subtotal = Column(Float, default=0.0, nullable=False)
-    tax_amount = Column(Float, default=0.0, nullable=False)
-    total_amount = Column(Float, default=0.0, nullable=False)
+    subtotal = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    tax_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     notes = Column(Text, nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -67,11 +68,11 @@ class PurchaseOrderItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
-    quantity_ordered = Column(Float, nullable=False)
-    quantity_received = Column(Float, default=0.0, nullable=False)
-    unit_cost = Column(Float, nullable=False)
-    tax_rate_percent = Column(Float, default=0.0, nullable=False)
-    total_cost = Column(Float, nullable=False)
+    quantity_ordered = Column(Numeric(12, 3), nullable=False)
+    quantity_received = Column(Numeric(12, 3), default=Decimal("0.000"), nullable=False)
+    unit_cost = Column(Numeric(12, 2), nullable=False)
+    tax_rate_percent = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_cost = Column(Numeric(12, 2), nullable=False)
 
     purchase_order = relationship("PurchaseOrder", back_populates="items")
     product = relationship("Product", back_populates="po_items")
@@ -79,7 +80,10 @@ class PurchaseOrderItem(Base):
 
     @property
     def remaining_quantity(self) -> float:
-        return max(0.0, round(float(self.quantity_ordered or 0.0) - float(self.quantity_received or 0.0), 4))
+        ordered = Decimal(str(self.quantity_ordered or "0"))
+        received = Decimal(str(self.quantity_received or "0"))
+        diff = max(Decimal("0.000"), ordered - received)
+        return float(diff.quantize(Decimal("0.001")))
 
 
 class PurchaseReceipt(Base):
@@ -113,8 +117,8 @@ class PurchaseReceiptItem(Base):
     purchase_order_item_id = Column(Integer, ForeignKey("purchase_order_items.id", ondelete="RESTRICT"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
     batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True, index=True)
-    quantity_received = Column(Float, nullable=False)
-    unit_cost = Column(Float, nullable=False)
+    quantity_received = Column(Numeric(12, 3), nullable=False)
+    unit_cost = Column(Numeric(12, 2), nullable=False)
     batch_number = Column(String(100), nullable=True)
     expiry_date = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

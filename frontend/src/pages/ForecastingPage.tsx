@@ -3,6 +3,7 @@ import { ProductForecastReport, ForecastItemDetail } from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
 import { EmptyState } from "../components/EmptyState";
+import { getErrorMessage } from "../utils/errors";
 import {
   BrainCircuit, ShieldCheck, AlertCircle, Info, ChevronRight,
   CheckCircle2, RefreshCw, X, Calendar, Search, Filter,
@@ -36,8 +37,8 @@ export const ForecastingPage: React.FC<ForecastingPageProps> = ({ onNavigateTab 
     try {
       const data = await api.getForecastingOverview();
       setReports(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load forecasting models");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load forecasting models"));
     } finally {
       setLoading(false);
     }
@@ -53,8 +54,8 @@ export const ForecastingPage: React.FC<ForecastingPageProps> = ({ onNavigateTab 
     try {
       const detail = await api.getProductForecastDetail(productId, horizon);
       setSelectedDetail(detail);
-    } catch (err: any) {
-      alert(err.message || "Failed to load forecast model details");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to load forecast model details"));
     } finally {
       setDetailLoading(false);
     }
@@ -66,7 +67,7 @@ export const ForecastingPage: React.FC<ForecastingPageProps> = ({ onNavigateTab 
     try {
       const detail = await api.getProductForecastDetail(selectedDetail.product_id, horizon);
       setSelectedDetail(detail);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
     }
   };

@@ -71,7 +71,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
       try {
         const lowStockItems = await api.getLowStockAlerts();
         if (Array.isArray(lowStockItems) && lowStockItems.length > 0) {
-          lowStockItems.slice(0, 5).forEach((item: any) => {
+          lowStockItems.slice(0, 5).forEach((item) => {
             const isCritical = (item.current_stock || 0) <= 0;
             list.push({
               id: `lowstock-${item.product_id || item.product_name}`,
@@ -93,7 +93,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }
       try {
         const expiring = await api.getExpiringBatches(30);
         if (Array.isArray(expiring) && expiring.length > 0) {
-          expiring.slice(0, 3).forEach((b: any) => {
+          expiring.slice(0, 3).forEach((b) => {
             const daysLeft = b.days_until_expiry !== undefined ? b.days_until_expiry : 0;
             list.push({
               id: `expiry-batch-${b.id || b.batch_number}`,

@@ -1,21 +1,23 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { api } from "../services/api";
+import { OfflineQueueItem, SyncItemResult } from "../types";
 import { useAuth } from "./AuthContext";
 
-export interface QueueItem {
-  client_uuid: string;
-  action_type: string;
-  payload: any;
-  created_at_client: string;
+export type QueueItem = OfflineQueueItem;
+
+interface SyncResultSummary {
+  processed: number;
+  skipped: number;
+  failed: number;
 }
 
 interface OfflineSyncContextType {
   isOnline: boolean;
   pendingCount: number;
   queue: QueueItem[];
-  enqueueAction: (action_type: string, payload: any) => Promise<string>;
-  triggerSync: () => Promise<{ processed: number; skipped: number; failed: number }>;
-  syncNow: () => Promise<any>;
+  enqueueAction: (action_type: string, payload: Record<string, unknown>) => Promise<string>;
+  triggerSync: () => Promise<SyncResultSummary>;
+  syncNow: () => Promise<SyncResultSummary>;
   isSyncing: boolean;
 }
 
@@ -89,23 +91,16 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const retryableFailedUuids = new Set(
         res.results
           .filter(
-            (r: any) =>
+            (r: SyncItemResult) =>
               r.status === "FAILED" &&
               !(r.message || "").includes("Synchronization rejected (40")
           )
-          .map((r: any) => r.client_uuid)
+          .map((r: SyncItemResult) => r.client_uuid)
       );
-      setQueue((prev) => {
-        const remaining = prev.filter(
-          (item) => !sentUuids.has(item.client_uuid) || retryableFailedUuids.has(item.client_uuid)
-        );
-        queueRef.current = remaining;
-        const key = getQueueStorageKey(activeBusinessId);
-        if (key) {
-          localStorage.setItem(key, JSON.stringify(remaining));
-        }
-        return remaining;
-      });
+      const remaining = queueRef.current.filter(
+        (item) => !sentUuids.has(item.client_uuid) || retryableFailedUuids.has(item.client_uuid)
+      );
+      persistQueue(remaining, activeBusinessId);
 
       return {
         processed: res.processed_count,
@@ -144,7 +139,10 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, []);
 
-  const enqueueAction = async (action_type: string, payload: any): Promise<string> => {
+  const enqueueAction = async (
+    action_type: string,
+    payload: Record<string, unknown>
+  ): Promise<string> => {
     if (!activeBusinessId) {
       throw new Error("Active business workspace required before queueing offline actions.");
     }
@@ -155,11 +153,8 @@ export const OfflineSyncProvider: React.FC<{ children: React.ReactNode }> = ({ c
       payload,
       created_at_client: new Date().toISOString(),
     };
-    setQueue((prev) => {
-      const updated = [...prev, item];
-      persistQueue(updated, activeBusinessId);
-      return updated;
-    });
+    const nextQueue = [...queueRef.current, item];
+    persistQueue(nextQueue, activeBusinessId);
 
     // If online, attempt to sync after state commit
     if (navigator.onLine) {

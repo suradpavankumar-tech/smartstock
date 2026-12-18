@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Gstr1ReportOut } from "../../types";
+import { Gstr1ReportOut, Gstr3bReportOut } from "../../types";
 import { api } from "../../services/api";
 import { useLanguage } from "../../context/LanguageContext";
+import { getErrorMessage } from "../../utils/errors";
 import { KannadaText } from "./KannadaText";
 import {
   FileSpreadsheet,
@@ -39,16 +40,21 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
   const today = new Date();
   const currentMonthStart = toLocalISODate(new Date(today.getFullYear(), today.getMonth(), 1));
   const currentMonthEnd = toLocalISODate(today);
+  const currentYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 
   const [startDate, setStartDate] = useState(currentMonthStart);
   const [endDate, setEndDate] = useState(currentMonthEnd);
   const [activePreset, setActivePreset] = useState<"thisMonth" | "lastMonth" | "last90" | "custom">("thisMonth");
   const [report, setReport] = useState<Gstr1ReportOut | null>(null);
+  const [gstr3bMonth, setGstr3bMonth] = useState(currentYearMonth);
+  const [gstr3bReport, setGstr3bReport] = useState<Gstr3bReportOut | null>(null);
+  const [gstr3bLoading, setGstr3bLoading] = useState(false);
+  const [gstr3bError, setGstr3bError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"summary" | "b2cs" | "hsn" | "b2b">("summary");
+  const [activeTab, setActiveTab] = useState<"summary" | "b2cs" | "hsn" | "b2b" | "gstr3b">("summary");
 
   const fetchReport = async () => {
     setLoading(true);
@@ -56,10 +62,23 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
     try {
       const data = await api.getGstr1Report(startDate, endDate);
       setReport(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load GSTR-1 statement");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load GSTR-1 statement"));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchGstr3b = async (month: string) => {
+    setGstr3bLoading(true);
+    setGstr3bError(null);
+    try {
+      const data = await api.getGstr3bReport(month);
+      setGstr3bReport(data);
+    } catch (err: unknown) {
+      setGstr3bError(getErrorMessage(err, "Failed to load GSTR-3B summary"));
+    } finally {
+      setGstr3bLoading(false);
     }
   };
 
@@ -67,19 +86,37 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
     if (isOpen) {
       setDownloadError(null);
       fetchReport();
+      fetchGstr3b(gstr3bMonth);
     }
-  }, [isOpen, startDate, endDate]);
+  }, [isOpen, startDate, endDate, gstr3bMonth]);
 
   const handleDownload = async () => {
     setDownloading(true);
     setDownloadError(null);
     try {
-      await api.downloadGstr1Csv(startDate, endDate);
-    } catch (err: any) {
-      setDownloadError(err.message || "Failed to download GSTR-1 CSV");
+      if (activeTab === "gstr3b") {
+        await api.downloadGstr3bCsv(gstr3bMonth);
+      } else {
+        await api.downloadGstr1Csv(startDate, endDate);
+      }
+    } catch (err: unknown) {
+      setDownloadError(getErrorMessage(err, "Failed to download GST CSV"));
     } finally {
       setDownloading(false);
     }
+  };
+
+  const handleDownloadGstr3bJson = () => {
+    if (!gstr3bReport) return;
+    const blob = new Blob([JSON.stringify(gstr3bReport, null, 2)], { type: "application/json" });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `GSTR3B_${gstr3bReport.month}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   };
 
   const setPreset = (preset: "thisMonth" | "lastMonth" | "last90") => {
@@ -111,7 +148,7 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-bold tracking-tight text-[#F8FAFC]">
-                  {isKn ? "ಜಿಎಸ್‌ಟಿಆರ್-1 ಮಾರಾಟ ವರದಿ" : "GSTR-1 Tax Return Exporter"}
+                  {isKn ? "ಜಿಎಸ್‌ಟಿ ತೆರಿಗೆ ವರದಿ (GSTR-1 & 3B)" : "GST Filing Exports (GSTR-1 & GSTR-3B)"}
                 </h2>
                 <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[#6EE7B7]/12 text-[#6EE7B7] font-semibold border border-[#5EEAD4]/35">
                   CA & Excel Ready
@@ -135,76 +172,108 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
         {/* Filters & Presets Bar */}
         <div className="px-6 py-3.5 bg-[#080B10]/45 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center gap-1.5 bg-[#080B10]/80 border border-white/[0.14] px-3 py-1.5 rounded-xl">
-              <Calendar className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span className="text-[#A1AEBB] font-medium">{isKn ? "ಪ್ರಾರಂಭ:" : "From:"}</span>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  setActivePreset("custom");
-                }}
-                className="bg-transparent font-mono font-semibold text-[#F8FAFC] focus:outline-none [color-scheme:dark] tabular-nums"
-              />
-            </div>
+            {activeTab === "gstr3b" ? (
+              <div className="flex items-center gap-1.5 bg-[#080B10]/80 border border-white/[0.14] px-3 py-1.5 rounded-xl">
+                <Calendar className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                <span className="text-[#A1AEBB] font-medium">Filing Month:</span>
+                <input
+                  type="month"
+                  value={gstr3bMonth}
+                  onChange={(e) => e.target.value && setGstr3bMonth(e.target.value)}
+                  className="bg-transparent font-mono font-semibold text-[#F8FAFC] focus:outline-none [color-scheme:dark] tabular-nums"
+                />
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5 bg-[#080B10]/80 border border-white/[0.14] px-3 py-1.5 rounded-xl">
+                  <Calendar className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span className="text-[#A1AEBB] font-medium">{isKn ? "ಪ್ರಾರಂಭ:" : "From:"}</span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      setActivePreset("custom");
+                    }}
+                    className="bg-transparent font-mono font-semibold text-[#F8FAFC] focus:outline-none [color-scheme:dark] tabular-nums"
+                  />
+                </div>
 
-            <div className="flex items-center gap-1.5 bg-[#080B10]/80 border border-white/[0.14] px-3 py-1.5 rounded-xl">
-              <Calendar className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span className="text-[#A1AEBB] font-medium">{isKn ? "ಅಂತ್ಯ:" : "To:"}</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
-                  setActivePreset("custom");
-                }}
-                className="bg-transparent font-mono font-semibold text-[#F8FAFC] focus:outline-none [color-scheme:dark] tabular-nums"
-              />
-            </div>
+                <div className="flex items-center gap-1.5 bg-[#080B10]/80 border border-white/[0.14] px-3 py-1.5 rounded-xl">
+                  <Calendar className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                  <span className="text-[#A1AEBB] font-medium">{isKn ? "ಅಂತ್ಯ:" : "To:"}</span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => {
+                      setEndDate(e.target.value);
+                      setActivePreset("custom");
+                    }}
+                    className="bg-transparent font-mono font-semibold text-[#F8FAFC] focus:outline-none [color-scheme:dark] tabular-nums"
+                  />
+                </div>
 
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  { id: "thisMonth", label: isKn ? "ಈ ತಿಂಗಳು" : "This Month" },
-                  { id: "lastMonth", label: isKn ? "ಕಳೆದ ತಿಂಗಳು" : "Last Month" },
-                  { id: "last90", label: isKn ? "90 ದಿನಗಳು" : "Last 90d" },
-                ] as const
-              ).map((p) => {
-                const active = activePreset === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPreset(p.id)}
-                    className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border transition-all ${
-                      active
-                        ? "bg-[#6EE7B7]/14 border-[#5EEAD4]/40 text-[#6EE7B7]"
-                        : "bg-white/[0.04] border-white/[0.12] text-[#A1AEBB] hover:text-[#F8FAFC] hover:bg-white/[0.08]"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: "thisMonth", label: isKn ? "ಈ ತಿಂಗಳು" : "This Month" },
+                      { id: "lastMonth", label: isKn ? "ಕಳೆದ ತಿಂಗಳು" : "Last Month" },
+                      { id: "last90", label: isKn ? "90 ದಿನಗಳು" : "Last 90d" },
+                    ] as const
+                  ).map((p) => {
+                    const active = activePreset === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setPreset(p.id)}
+                        className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border transition-all ${
+                          active
+                            ? "bg-[#6EE7B7]/14 border-[#5EEAD4]/40 text-[#6EE7B7]"
+                            : "bg-white/[0.04] border-white/[0.12] text-[#A1AEBB] hover:text-[#F8FAFC] hover:bg-white/[0.08]"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleDownload}
-            disabled={downloading || loading || !report}
-            className="liquid-btn-primary px-4 py-2 disabled:opacity-50 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-4 h-4" />
-            {downloading
-              ? isKn
-                ? "ಡೌನ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ..."
-                : "Generating CSV..."
-              : isKn
-              ? "GSTR-1 CSV ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ"
-              : "Download GSTR-1 CSV"}
-          </button>
+          <div className="flex items-center gap-2">
+            {activeTab === "gstr3b" && gstr3bReport && (
+              <button
+                type="button"
+                onClick={handleDownloadGstr3bJson}
+                className="liquid-btn-secondary px-3 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                <span>JSON</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={
+                downloading ||
+                (activeTab === "gstr3b" ? gstr3bLoading || !gstr3bReport : loading || !report)
+              }
+              className="liquid-btn-primary px-4 py-2 disabled:opacity-50 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" />
+              {downloading
+                ? isKn
+                  ? "ಡೌನ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ..."
+                  : "Generating CSV..."
+                : activeTab === "gstr3b"
+                ? "Download GSTR-3B CSV"
+                : isKn
+                ? "GSTR-1 CSV ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ"
+                : "Download GSTR-1 CSV"}
+            </button>
+          </div>
         </div>
 
         {/* Underline Content Tabs */}
@@ -226,6 +295,10 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
               {
                 key: "b2b",
                 label: `${isKn ? "ನೋಂದಾಯಿತ ಬಿಲ್ಲಿಂಗ್ (B2B)" : "4. Registered B2B"} (${report?.b2b.length || 0})`,
+              },
+              {
+                key: "gstr3b",
+                label: isKn ? "5. GSTR-3B (ITC & ತೆರಿಗೆ)" : "5. GSTR-3B Monthly & ITC",
               },
             ] as const
           ).map((tab) => {
@@ -520,6 +593,108 @@ export const Gstr1ExportModal: React.FC<Gstr1ExportModalProps> = ({
                 </div>
               )}
             </>
+          )}
+
+          {activeTab === "gstr3b" && (
+            <div className="space-y-5">
+              {gstr3bLoading ? (
+                <div className="py-16 text-center text-[#A1AEBB] text-xs animate-pulse">
+                  Compiling GSTR-3B Table 3.1 &amp; Table 4 ITC summary...
+                </div>
+              ) : gstr3bError ? (
+                <div className="p-4 bg-[#FB7185]/12 border border-[#FB7185]/35 rounded-xl text-[#FB7185] text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{gstr3bError}</span>
+                </div>
+              ) : gstr3bReport ? (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] border border-white/[0.1] rounded-2xl bg-[#080B10]/35 overflow-hidden">
+                    <div className="p-4">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB]">
+                        Outward Tax (Table 3.1)
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#F8FAFC] mt-1 font-mono tabular-nums">
+                        {formatMoney(gstr3bReport.total_outward_tax)}
+                      </div>
+                      <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+                        Taxable: {formatMoney(gstr3bReport.outward_taxable_value)}
+                      </div>
+                    </div>
+                    <div className="p-4">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB]">
+                        Eligible ITC (Table 4)
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#7DD3FC] mt-1 font-mono tabular-nums">
+                        {formatMoney(gstr3bReport.table_4_itc.total_itc)}
+                      </div>
+                      <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+                        From {gstr3bReport.table_4_itc.purchase_receipts_count} GRN/PO receipt(s)
+                      </div>
+                    </div>
+                    <div className="p-4 bg-[#6EE7B7]/[0.06]">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#6EE7B7]">
+                        Net Cash GST Payable
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#6EE7B7] mt-1 font-mono tabular-nums">
+                        {formatMoney(gstr3bReport.net_cash_tax_payable)}
+                      </div>
+                      <div className="text-[11px] text-[#6EE7B7]/80 mt-1 tabular-nums">
+                        CGST {formatMoney(gstr3bReport.net_cgst_payable)} + SGST{" "}
+                        {formatMoney(gstr3bReport.net_sgst_payable)}
+                      </div>
+                    </div>
+                    <div className="p-4">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB]">
+                        ITC Carry-Forward
+                      </div>
+                      <div className="text-2xl font-extrabold text-[#FBBF24] mt-1 font-mono tabular-nums">
+                        {formatMoney(gstr3bReport.itc_carry_forward)}
+                      </div>
+                      <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+                        Month: {gstr3bReport.month}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border border-white/[0.1] rounded-2xl overflow-hidden bg-[#080B10]/30">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#080B10]/55 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.08em]">
+                        <tr>
+                          <th className="p-3.5">Table 3.1 Section</th>
+                          <th className="p-3.5 text-right">Taxable Value</th>
+                          <th className="p-3.5 text-right">CGST</th>
+                          <th className="p-3.5 text-right">SGST</th>
+                          <th className="p-3.5 text-right">IGST</th>
+                          <th className="p-3.5 text-right">Total Tax</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.06] tabular-nums">
+                        {gstr3bReport.table_3_1_outward.map((row) => (
+                          <tr key={row.section}>
+                            <td className="p-3.5 font-semibold text-[#F8FAFC]">{row.section}</td>
+                            <td className="p-3.5 text-right font-mono text-[#F8FAFC]">
+                              {formatMoney(row.taxable_value)}
+                            </td>
+                            <td className="p-3.5 text-right font-mono text-[#A1AEBB]">
+                              {formatMoney(row.cgst_amount)}
+                            </td>
+                            <td className="p-3.5 text-right font-mono text-[#A1AEBB]">
+                              {formatMoney(row.sgst_amount)}
+                            </td>
+                            <td className="p-3.5 text-right font-mono text-[#A1AEBB]">
+                              {formatMoney(row.igst_amount)}
+                            </td>
+                            <td className="p-3.5 text-right font-mono font-bold text-[#6EE7B7]">
+                              {formatMoney(row.total_tax)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : null}
+            </div>
           )}
         </div>
       </div>

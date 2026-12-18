@@ -49,7 +49,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-REQUIRED_ALEMBIC_REVISION = "007_p0_hardening_and_constraints"
+REQUIRED_ALEMBIC_REVISION = "008_decimal_precision_and_refresh_tokens"
 REQUIRED_GOVERNANCE_TABLES = (
     "alembic_version",
     "businesses",
@@ -75,6 +75,10 @@ REQUIRED_GOVERNANCE_TABLES = (
 )
 REQUIRED_GOVERNANCE_COLUMNS = {
     "users": ("token_version", "origin_business_id"),
+    "refresh_tokens": ("token_hash", "expires_at"),
+    "promo_codes": ("code", "discount_type"),
+    "customers": ("loyalty_points",),
+    "invoices": ("promo_code_id", "promo_discount_amount", "loyalty_points_earned"),
     "stock_movements": ("batch_id",),
     "sales_returns": ("idempotency_key",),
     "sales_return_items": ("batch_id",),
@@ -171,9 +175,25 @@ def ensure_schema_compatibility():
 
         inv_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(invoices)")}
         if "paid_amount" not in inv_columns:
-            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN paid_amount FLOAT DEFAULT 0.0")
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN paid_amount NUMERIC(12, 2) DEFAULT 0.0")
         if "credit_amount" not in inv_columns:
-            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN credit_amount FLOAT DEFAULT 0.0")
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN credit_amount NUMERIC(12, 2) DEFAULT 0.0")
+        if "promo_code_id" not in inv_columns:
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN promo_code_id INTEGER REFERENCES promo_codes(id) ON DELETE SET NULL")
+        if "promo_code" not in inv_columns:
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN promo_code VARCHAR(50)")
+        if "promo_discount_amount" not in inv_columns:
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN promo_discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00")
+        if "loyalty_points_earned" not in inv_columns:
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN loyalty_points_earned NUMERIC(12, 2) NOT NULL DEFAULT 0.00")
+        if "loyalty_points_redeemed" not in inv_columns:
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN loyalty_points_redeemed NUMERIC(12, 2) NOT NULL DEFAULT 0.00")
+        if "loyalty_discount_amount" not in inv_columns:
+            connection.exec_driver_sql("ALTER TABLE invoices ADD COLUMN loyalty_discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00")
+
+        cust_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(customers)")}
+        if cust_columns and "loyalty_points" not in cust_columns:
+            connection.exec_driver_sql("ALTER TABLE customers ADD COLUMN loyalty_points NUMERIC(12, 2) NOT NULL DEFAULT 0.00")
 
         sm_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(stock_movements)")}
         if sm_columns and "batch_id" not in sm_columns:

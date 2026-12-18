@@ -1,6 +1,7 @@
 import enum
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, DateTime, Enum, ForeignKey, Float, Text, UniqueConstraint, Index, text
+from decimal import Decimal
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, Enum, ForeignKey, Numeric, Text, UniqueConstraint, Index, text
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -10,6 +11,30 @@ class PaymentMethodEnum(str, enum.Enum):
     CARD = "CARD"
     CREDIT = "CREDIT"
     SPLIT = "SPLIT"
+
+class PromoCode(Base):
+    __tablename__ = "promo_codes"
+    __table_args__ = (
+        UniqueConstraint("business_id", "code", name="uq_promo_code_business_code"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
+    code = Column(String(50), nullable=False, index=True)
+    description = Column(String(255), nullable=True)
+    discount_type = Column(String(20), nullable=False, default="PERCENT")
+    discount_value = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    min_order_amount = Column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    max_discount = Column(Numeric(12, 2), nullable=True)
+    valid_from = Column(DateTime, nullable=True)
+    valid_until = Column(DateTime, nullable=True)
+    usage_limit = Column(Integer, nullable=True)
+    times_used = Column(Integer, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    business = relationship("Business")
+
 
 class InvoiceStatusEnum(str, enum.Enum):
     COMPLETED = "COMPLETED"
@@ -25,16 +50,22 @@ class Invoice(Base):
     customer_id = Column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     
-    subtotal = Column(Float, default=0.0, nullable=False)
-    discount_amount = Column(Float, default=0.0, nullable=False)
-    tax_amount = Column(Float, default=0.0, nullable=False)  # Total CGST + SGST or IGST
-    cgst_amount = Column(Float, default=0.0, nullable=False)
-    sgst_amount = Column(Float, default=0.0, nullable=False)
-    igst_amount = Column(Float, default=0.0, nullable=False)
-    total_amount = Column(Float, default=0.0, nullable=False)
-    total_cost = Column(Float, default=0.0, nullable=False)  # COGS for this invoice
-    paid_amount = Column(Float, default=0.0, nullable=True)  # Upfront paid amount
-    credit_amount = Column(Float, default=0.0, nullable=True)  # Remaining amount put on Khata
+    subtotal = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    discount_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    tax_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)  # Total CGST + SGST or IGST
+    cgst_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    sgst_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    igst_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_cost = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)  # COGS for this invoice
+    paid_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=True)  # Upfront paid amount
+    credit_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=True)  # Remaining amount put on Khata
+    promo_code_id = Column(Integer, ForeignKey("promo_codes.id", ondelete="SET NULL"), nullable=True, index=True)
+    promo_code = Column(String(50), nullable=True)
+    promo_discount_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    loyalty_points_earned = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    loyalty_points_redeemed = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    loyalty_discount_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     
     payment_method = Column(Enum(PaymentMethodEnum), default=PaymentMethodEnum.CASH, nullable=False)
     payment_status = Column(String(50), default="PAID", nullable=False)  # PAID, PENDING, REFUNDED
@@ -75,14 +106,14 @@ class InvoiceItem(Base):
     
     product_name = Column(String(255), nullable=False)
     unit = Column(String(20), default="piece")
-    quantity = Column(Float, nullable=False)
-    unit_price = Column(Float, nullable=False)
-    unit_cost = Column(Float, default=0.0, nullable=False)
-    discount_amount = Column(Float, default=0.0, nullable=False)
-    tax_rate_percent = Column(Float, default=0.0, nullable=False)
-    tax_amount = Column(Float, default=0.0, nullable=False)
-    total_amount = Column(Float, nullable=False)
-    total_cost = Column(Float, default=0.0, nullable=False)
+    quantity = Column(Numeric(12, 3), nullable=False)
+    unit_price = Column(Numeric(12, 2), nullable=False)
+    unit_cost = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    discount_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    tax_rate_percent = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    tax_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total_amount = Column(Numeric(12, 2), nullable=False)
+    total_cost = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
 
     invoice = relationship("Invoice", back_populates="items")
     product = relationship("Product", back_populates="invoice_items")
@@ -99,9 +130,9 @@ class InvoiceItemBatchAllocation(Base):
     invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
     invoice_item_id = Column(Integer, ForeignKey("invoice_items.id", ondelete="CASCADE"), nullable=False, index=True)
     batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
-    quantity_allocated = Column(Float, nullable=False)
-    quantity_returned = Column(Float, default=0.0, nullable=False)
-    unit_cost = Column(Float, default=0.0, nullable=False)
+    quantity_allocated = Column(Numeric(12, 3), nullable=False)
+    quantity_returned = Column(Numeric(12, 3), default=Decimal("0.000"), nullable=False)
+    unit_cost = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     invoice = relationship("Invoice")
@@ -117,7 +148,7 @@ class SalesReturn(Base):
     return_number = Column(String(100), nullable=False)
     idempotency_key = Column(String(120), nullable=True, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    refund_amount = Column(Float, default=0.0, nullable=False)
+    refund_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     reason = Column(String(255), nullable=False)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -137,9 +168,9 @@ class SalesReturnItem(Base):
     sales_return_id = Column(Integer, ForeignKey("sales_returns.id", ondelete="CASCADE"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
     batch_id = Column(Integer, ForeignKey("product_batches.id", ondelete="SET NULL"), nullable=True, index=True)
-    quantity = Column(Float, nullable=False)
-    refund_unit_price = Column(Float, nullable=False)
-    refund_subtotal = Column(Float, nullable=False)
+    quantity = Column(Numeric(12, 3), nullable=False)
+    refund_unit_price = Column(Numeric(12, 2), nullable=False)
+    refund_subtotal = Column(Numeric(12, 2), nullable=False)
     restock_inventory = Column(String(10), default="YES")  # YES or NO (e.g. if damaged)
 
     sales_return = relationship("SalesReturn", back_populates="items")

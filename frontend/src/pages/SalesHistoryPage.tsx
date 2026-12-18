@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { PrintableReceipt } from "../components/PrintableReceipt";
 import { KannadaText } from "../components/common/KannadaText";
+import { getErrorMessage } from "../utils/errors";
 import {
   Receipt,
   Search,
@@ -116,8 +117,8 @@ export const SalesHistoryPage: React.FC = () => {
     try {
       const data = await api.getInvoices(debouncedSearch || undefined, 200);
       setInvoices(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load sales history");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load sales history"));
     } finally {
       setLoading(false);
     }
@@ -216,8 +217,8 @@ export const SalesHistoryPage: React.FC = () => {
         const refreshedReturns = await api.getInvoiceReturns(targetId).catch(() => []);
         setInvoiceReturns(refreshedReturns);
       }
-    } catch (err: any) {
-      setReturnError(err.message || "Failed to process sales return.");
+    } catch (err: unknown) {
+      setReturnError(getErrorMessage(err, "Failed to process sales return."));
     } finally {
       setSubmittingReturn(false);
     }
@@ -281,8 +282,8 @@ export const SalesHistoryPage: React.FC = () => {
       setCancelModalInvoice(null);
       setCancelReason("");
       await fetchInvoices();
-    } catch (err: any) {
-      setCancelError(err.message || "Failed to cancel invoice");
+    } catch (err: unknown) {
+      setCancelError(getErrorMessage(err, "Failed to cancel invoice"));
     } finally {
       setCancelling(false);
     }
@@ -426,7 +427,7 @@ export const SalesHistoryPage: React.FC = () => {
               className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              <span>{isKn ? "GSTR-1 ವರದಿ" : "Export GSTR-1"}</span>
+              <span>{isKn ? "GST (GSTR-1 / 3B)" : "GST Filing Exports"}</span>
             </button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useOfflineSync } from "../context/OfflineSyncContext";
 import { api } from "../services/api";
+import { SyncStatusResponse } from "../types";
 import { useLanguage } from "../context/LanguageContext";
 import {
   Wifi, WifiOff, RefreshCw, CheckCircle2, AlertTriangle,
@@ -10,7 +11,7 @@ import {
 export const SyncStatusPage: React.FC = () => {
   const { t } = useLanguage();
   const { isOnline, queue, pendingCount, syncNow, isSyncing } = useOfflineSync();
-  const [serverHealth, setServerHealth] = useState<any | null>(null);
+  const [serverHealth, setServerHealth] = useState<SyncStatusResponse | null>(null);
   const [checking, setChecking] = useState(false);
 
   const checkServer = async () => {

@@ -6,6 +6,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { KannadaText } from "../components/common/KannadaText";
 import { NavItemKey } from "../components/Sidebar";
 import { buildWhatsAppUrl, openWhatsAppUrl } from "../utils/whatsapp";
+import { getErrorMessage } from "../utils/errors";
 import {
   ShoppingCart,
   ArrowRight,
@@ -125,8 +126,8 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
       if (supps.length > 0 && !selectedSupplierId) {
         setSelectedSupplierId(supps[0].id);
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to load replenishment recommendations");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load replenishment recommendations"));
     } finally {
       setLoading(false);
     }
@@ -301,8 +302,8 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
 
       setIsModalOpen(false);
       await fetchRecommendationsAndSuppliers();
-    } catch (err: any) {
-      setModalError(err.message || "Failed to create Purchase Order");
+    } catch (err: unknown) {
+      setModalError(getErrorMessage(err, "Failed to create Purchase Order"));
     } finally {
       setConverting(false);
     }

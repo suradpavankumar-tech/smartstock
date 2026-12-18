@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
 import {
   Package,
   Plus,
@@ -14,7 +13,6 @@ import {
   X,
   FolderPlus,
   Download,
-  FileSpreadsheet,
   Camera,
   AlertCircle,
   Layers,
@@ -22,11 +20,22 @@ import {
   Filter,
 } from "lucide-react";
 import { api } from "../services/api";
-import { Product, Category } from "../types";
+import {
+  Category,
+  CsvImportExecuteResult,
+  CsvImportPreviewResult,
+  Product,
+} from "../types";
 import { useLanguage } from "../context/LanguageContext";
 import { BarcodeStickerModal } from "../components/BarcodeStickerModal";
 import { CameraBarcodeScannerModal } from "../components/common/CameraBarcodeScannerModal";
 import { KannadaText } from "../components/common/KannadaText";
+import { getErrorMessage } from "../utils/errors";
+import { ProductCreateModal } from "../features/products/ProductCreateModal";
+import { ProductEditModal } from "../features/products/ProductEditModal";
+import { ProductCsvImportModal } from "../features/products/ProductCsvImportModal";
+import { CategoryFormModal } from "../features/products/CategoryFormModal";
+import { ArchiveConfirmModal, ArchiveTarget } from "../features/products/ArchiveConfirmModal";
 
 type ViewTab = "CATALOGUE" | "CATEGORIES";
 type StockStatusTab = "ALL" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
@@ -111,18 +120,14 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
   // CSV Import State
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
-  const [previewResult, setPreviewResult] = useState<any>(null);
+  const [previewResult, setPreviewResult] = useState<CsvImportPreviewResult | null>(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
-  const [importSuccessResult, setImportSuccessResult] = useState<any>(null);
+  const [importSuccessResult, setImportSuccessResult] = useState<CsvImportExecuteResult | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
   // Archive Confirm Modal State (replaces native confirm/alert)
-  const [archiveTarget, setArchiveTarget] = useState<{
-    type: "product" | "category";
-    id: number;
-    name: string;
-  } | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
@@ -150,8 +155,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       ]);
       setProducts(prods);
       setCategories(cats);
-    } catch (err: any) {
-      setPageError(err.message || "Failed to load products & categories");
+    } catch (err: unknown) {
+      setPageError(getErrorMessage(err, "Failed to load products & categories"));
     } finally {
       setLoading(false);
     }
@@ -289,8 +294,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-    } catch (err: any) {
-      setPageError(err.message || "Failed to export product catalogue");
+    } catch (err: unknown) {
+      setPageError(getErrorMessage(err, "Failed to export product catalogue"));
     } finally {
       setIsExporting(false);
     }
@@ -341,8 +346,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       setIsCreateModalOpen(false);
       resetCreateForm();
       await loadData();
-    } catch (err: any) {
-      setModalError(err.message || "Failed to create product");
+    } catch (err: unknown) {
+      setModalError(getErrorMessage(err, "Failed to create product"));
     } finally {
       setCreateSubmitting(false);
     }
@@ -393,8 +398,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       setIsEditModalOpen(false);
       setEditingProduct(null);
       await loadData();
-    } catch (err: any) {
-      setEditModalError(err.message || "Failed to update product");
+    } catch (err: unknown) {
+      setEditModalError(getErrorMessage(err, "Failed to update product"));
     } finally {
       setEditSubmitting(false);
     }
@@ -447,8 +452,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       setEditingCategory(null);
       setCatName("");
       setCatDesc("");
-    } catch (err: any) {
-      setCatModalError(err.message || "Failed to save category");
+    } catch (err: unknown) {
+      setCatModalError(getErrorMessage(err, "Failed to save category"));
     } finally {
       setCatModalSubmitting(false);
     }
@@ -469,8 +474,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       }
       setArchiveTarget(null);
       await loadData();
-    } catch (err: any) {
-      setArchiveError(err.message || `Failed to archive ${archiveTarget.type}`);
+    } catch (err: unknown) {
+      setArchiveError(getErrorMessage(err, `Failed to archive ${archiveTarget.type}`));
     } finally {
       setArchiving(false);
     }
@@ -482,8 +487,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
     try {
       const res = await api.previewProductsCSV(file);
       setPreviewResult(res);
-    } catch (err: any) {
-      setImportError(err.message || "Failed to preview CSV file");
+    } catch (err: unknown) {
+      setImportError(getErrorMessage(err, "Failed to preview CSV file"));
     }
   };
 
@@ -496,8 +501,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
       setImportSuccessResult(res);
       setPreviewResult(null);
       await loadData();
-    } catch (err: any) {
-      setImportError(err.message || "Failed to import CSV products");
+    } catch (err: unknown) {
+      setImportError(getErrorMessage(err, "Failed to import CSV products"));
     } finally {
       setImporting(false);
     }
@@ -1479,812 +1484,114 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
         </div>
       </div>
 
-      {/* Create Product Modal (Portalled) */}
-      {isCreateModalOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-            <div className="liquid-modal max-w-lg w-full p-6 text-[#F8FAFC] space-y-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <Plus className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">Add New Product SKU</h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Register pricing, tax slab, and opening stock balance.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg transition-colors"
-                  aria-label="Close create product modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <ProductCreateModal
+        isOpen={isCreateModalOpen}
+        categories={categories}
+        tData={tData}
+        name={newProdName}
+        setName={setNewProdName}
+        sku={newProdSku}
+        setSku={setNewProdSku}
+        barcode={newProdBarcode}
+        setBarcode={setNewProdBarcode}
+        categoryId={newProdCategory}
+        setCategoryId={setNewProdCategory}
+        unit={newProdUnit}
+        setUnit={setNewProdUnit}
+        cost={newProdCost}
+        setCost={setNewProdCost}
+        price={newProdPrice}
+        setPrice={setNewProdPrice}
+        stock={newProdStock}
+        setStock={setNewProdStock}
+        threshold={newProdThreshold}
+        setThreshold={setNewProdThreshold}
+        tax={newProdTax}
+        setTax={setNewProdTax}
+        marginPreview={marginPreviewCreate}
+        submitting={createSubmitting}
+        error={modalError}
+        onOpenQuickCategory={openCategoryCreateModal}
+        onSubmit={handleCreateProduct}
+        onClose={() => setIsCreateModalOpen(false)}
+      />
 
-              {modalError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{modalError}</span>
-                </div>
-              )}
+      <ProductEditModal
+        isOpen={isEditModalOpen}
+        editingProduct={editingProduct}
+        categories={categories}
+        tData={tData}
+        name={editProdName}
+        setName={setEditProdName}
+        sku={editProdSku}
+        setSku={setEditProdSku}
+        barcode={editProdBarcode}
+        setBarcode={setEditProdBarcode}
+        categoryId={editProdCategory}
+        setCategoryId={setEditProdCategory}
+        unit={editProdUnit}
+        setUnit={setEditProdUnit}
+        cost={editProdCost}
+        setCost={setEditProdCost}
+        price={editProdPrice}
+        setPrice={setEditProdPrice}
+        threshold={editProdThreshold}
+        setThreshold={setEditProdThreshold}
+        tax={editProdTax}
+        setTax={setEditProdTax}
+        submitting={editSubmitting}
+        error={editModalError}
+        onOpenQuickCategory={openCategoryCreateModal}
+        onSubmit={handleUpdateProduct}
+        onClose={() => {
+          setIsEditModalOpen(false);
+          setEditingProduct(null);
+        }}
+      />
 
-              <form onSubmit={handleCreateProduct} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Product Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    value={newProdName}
-                    onChange={(e) => setNewProdName(e.target.value)}
-                    placeholder="e.g. Byadgi Chilli Powder 500g"
-                    className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4] focus:ring-2 focus:ring-[#5EEAD4]/20"
-                  />
-                </div>
+      <ProductCsvImportModal
+        isOpen={isImportModalOpen}
+        isKn={isKn}
+        previewResult={previewResult}
+        importing={importing}
+        importError={importError}
+        importSuccessResult={importSuccessResult}
+        onPreviewCsv={handlePreviewCSV}
+        onExecuteImport={handleExecuteImport}
+        onDoneSuccess={() => {
+          setIsImportModalOpen(false);
+          setImportSuccessResult(null);
+        }}
+        onClose={() => {
+          setIsImportModalOpen(false);
+          setPreviewResult(null);
+          setImportSuccessResult(null);
+          setImportError(null);
+        }}
+      />
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      SKU Code
-                    </label>
-                    <input
-                      type="text"
-                      value={newProdSku}
-                      onChange={(e) => setNewProdSku(e.target.value)}
-                      placeholder="CHILLI-500G"
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 font-mono focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Barcode
-                    </label>
-                    <input
-                      type="text"
-                      value={newProdBarcode}
-                      onChange={(e) => setNewProdBarcode(e.target.value)}
-                      placeholder="890123456789"
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 font-mono focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
+      <CategoryFormModal
+        isOpen={isCategoryModalOpen}
+        editingCategory={editingCategory}
+        catName={catName}
+        setCatName={setCatName}
+        catSection={catSection}
+        setCatSection={setCatSection}
+        catDesc={catDesc}
+        setCatDesc={setCatDesc}
+        submitting={catModalSubmitting}
+        error={catModalError}
+        onSubmit={handleSaveCategory}
+        onClose={() => setIsCategoryModalOpen(false)}
+      />
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
-                        Category & Section
-                      </label>
-                      <button
-                        type="button"
-                        onClick={openCategoryCreateModal}
-                        className="text-[11px] text-[#6EE7B7] hover:underline flex items-center gap-0.5 font-semibold"
-                      >
-                        <Plus className="w-3 h-3" /> Quick Add
-                      </button>
-                    </div>
-                    <select
-                      value={newProdCategory || ""}
-                      onChange={(e) =>
-                        setNewProdCategory(e.target.value ? Number(e.target.value) : undefined)
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="" className="bg-[#111722] text-[#F8FAFC]">
-                        Uncategorized
-                      </option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id} className="bg-[#111722] text-[#F8FAFC]">
-                          {tData(c.section_name)} - {tData(c.name)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Unit of Measure
-                    </label>
-                    <select
-                      value={newProdUnit}
-                      onChange={(e) => setNewProdUnit(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="piece" className="bg-[#111722]">Piece (pc)</option>
-                      <option value="kg" className="bg-[#111722]">Kilogram (kg)</option>
-                      <option value="g" className="bg-[#111722]">Gram (g)</option>
-                      <option value="packet" className="bg-[#111722]">Packet (pkt)</option>
-                      <option value="l" className="bg-[#111722]">Liter (L)</option>
-                      <option value="box" className="bg-[#111722]">Box</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Cost Price (₹)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={newProdCost}
-                      onChange={(e) => setNewProdCost(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
-                        Selling Price (₹) *
-                      </label>
-                      {marginPreviewCreate && (
-                        <span
-                          className={`text-[10px] font-mono font-semibold ${
-                            marginPreviewCreate.margin >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
-                          }`}
-                        >
-                          {marginPreviewCreate.margin.toFixed(1)}% margin
-                        </span>
-                      )}
-                    </div>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      required
-                      placeholder="0.00"
-                      value={newProdPrice}
-                      onChange={(e) => setNewProdPrice(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono font-bold tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Opening Stock
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      value={newProdStock}
-                      onChange={(e) => setNewProdStock(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Min Threshold
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={newProdThreshold}
-                      onChange={(e) => setNewProdThreshold(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      GST Rate %
-                    </label>
-                    <select
-                      value={newProdTax}
-                      onChange={(e) => setNewProdTax(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="0" className="bg-[#111722]">0% (Exempt)</option>
-                      <option value="5" className="bg-[#111722]">5% GST</option>
-                      <option value="12" className="bg-[#111722]">12% GST</option>
-                      <option value="18" className="bg-[#111722]">18% GST</option>
-                      <option value="28" className="bg-[#111722]">28% GST</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="pt-3 flex justify-end gap-2.5 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setIsCreateModalOpen(false)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={createSubmitting}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {createSubmitting ? "Saving..." : "Save Product"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Edit Product Modal (Portalled) */}
-      {isEditModalOpen &&
-        editingProduct &&
-        createPortal(
-          <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-            <div className="liquid-modal max-w-lg w-full p-6 text-[#F8FAFC] space-y-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#7DD3FC]/40 text-[#7DD3FC] flex items-center justify-center shrink-0">
-                    <Pencil className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-[#F8FAFC] truncate">
-                      Edit Product: {editingProduct.name}
-                    </h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Update barcode, shelf category, pricing & reorder level.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsEditModalOpen(false);
-                    setEditingProduct(null);
-                  }}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close edit product modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {editModalError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{editModalError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleUpdateProduct} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Product Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editProdName}
-                    onChange={(e) => setEditProdName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      SKU Code
-                    </label>
-                    <input
-                      type="text"
-                      value={editProdSku}
-                      onChange={(e) => setEditProdSku(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Barcode
-                    </label>
-                    <input
-                      type="text"
-                      value={editProdBarcode}
-                      onChange={(e) => setEditProdBarcode(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
-                        Category & Section
-                      </label>
-                      <button
-                        type="button"
-                        onClick={openCategoryCreateModal}
-                        className="text-[11px] text-[#6EE7B7] hover:underline flex items-center gap-0.5 font-semibold"
-                      >
-                        <Plus className="w-3 h-3" /> Quick Add
-                      </button>
-                    </div>
-                    <select
-                      value={editProdCategory || ""}
-                      onChange={(e) =>
-                        setEditProdCategory(e.target.value ? Number(e.target.value) : undefined)
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="" className="bg-[#111722]">Uncategorized</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id} className="bg-[#111722]">
-                          {tData(c.section_name)} - {tData(c.name)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Unit of Measure
-                    </label>
-                    <select
-                      value={editProdUnit}
-                      onChange={(e) => setEditProdUnit(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="piece" className="bg-[#111722]">Piece (pc)</option>
-                      <option value="kg" className="bg-[#111722]">Kilogram (kg)</option>
-                      <option value="g" className="bg-[#111722]">Gram (g)</option>
-                      <option value="packet" className="bg-[#111722]">Packet (pkt)</option>
-                      <option value="l" className="bg-[#111722]">Liter (L)</option>
-                      <option value="box" className="bg-[#111722]">Box</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Cost Price (₹)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={editProdCost}
-                      onChange={(e) => setEditProdCost(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Selling Price (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      required
-                      value={editProdPrice}
-                      onChange={(e) => setEditProdPrice(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono font-bold tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      Min Threshold Alert
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={editProdThreshold}
-                      onChange={(e) => setEditProdThreshold(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                      GST Rate %
-                    </label>
-                    <select
-                      value={editProdTax}
-                      onChange={(e) => setEditProdTax(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="0" className="bg-[#111722]">0% (Nil / Exempt)</option>
-                      <option value="5" className="bg-[#111722]">5% (Essentials)</option>
-                      <option value="12" className="bg-[#111722]">12% (Standard)</option>
-                      <option value="18" className="bg-[#111722]">18% (General Goods)</option>
-                      <option value="28" className="bg-[#111722]">28% (Luxury / Aerated)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsEditModalOpen(false);
-                      setEditingProduct(null);
-                    }}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={editSubmitting}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {editSubmitting ? "Saving..." : "Save Changes"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* CSV Import Modal (Portalled) */}
-      {isImportModalOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-            <div className="liquid-modal max-w-2xl w-full p-6 text-[#F8FAFC] space-y-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#A78BFA]/40 text-[#A78BFA] flex items-center justify-center shrink-0">
-                    <Upload className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">Import Products via CSV</h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Bulk upload store catalogue items with schema validation preview.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsImportModalOpen(false);
-                    setPreviewResult(null);
-                    setImportSuccessResult(null);
-                    setImportError(null);
-                  }}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close CSV import modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {importError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{importError}</span>
-                </div>
-              )}
-
-              {importSuccessResult ? (
-                <div className="p-4 rounded-xl bg-[#6EE7B7]/[0.08] border border-[#6EE7B7]/35 text-xs space-y-2">
-                  <div className="font-bold flex items-center gap-2 text-sm text-[#6EE7B7]">
-                    <CheckCircle2 className="w-5 h-5" />
-                    <span>Import Completed Successfully</span>
-                  </div>
-                  <div className="text-[#F8FAFC] tabular-nums">
-                    Imported: <strong>{importSuccessResult.imported_count}</strong> products · Rejected:{" "}
-                    <strong>{importSuccessResult.rejected_count}</strong> rows
-                  </div>
-                  {importSuccessResult.rejected_rows?.length > 0 && (
-                    <div className="mt-2 p-2.5 bg-[#080B10]/70 rounded-xl border border-white/[0.1] text-[11px] max-h-32 overflow-y-auto">
-                      <div className="font-semibold text-[#FB7185] mb-1">Rejected Rows:</div>
-                      {importSuccessResult.rejected_rows.map((r: any, idx: number) => (
-                        <div key={idx} className="text-[#A1AEBB]">
-                          Row {r.row_number}: {r.reason}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <div className="pt-2 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsImportModalOpen(false);
-                        setImportSuccessResult(null);
-                      }}
-                      className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold"
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4 text-xs">
-                  {/* Sample Store Template Box */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#6EE7B7]/[0.06] border border-[#5EEAD4]/30 rounded-xl">
-                    <div>
-                      <div className="font-bold text-[#F8FAFC] flex items-center gap-1.5">
-                        <FileSpreadsheet className="w-4 h-4 text-[#6EE7B7]" />
-                        <span>
-                          {isKn ? "ಮಾದರಿ ಅಂಗಡಿ ಕ್ಯಾಟಲಾಗ್ (CSV)" : "Sample Real Store Catalogue (CSV)"}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#A1AEBB] mt-0.5">
-                        {isKn
-                          ? "25 ನಿಜವಾದ ದಿನಸಿ ವಸ್ತುಗಳ ಬೆಲೆ ಮತ್ತು ದಾಸ್ತಾನು ವಿವರಗಳನ್ನು ಒಳಗೊಂಡಿದೆ."
-                          : "Includes 25 popular Indian Kirana items with barcodes, prices, and stock."}
-                      </div>
-                    </div>
-                    <a
-                      href="/smartstock_sample_store_catalogue.csv"
-                      download="smartstock_sample_store_catalogue.csv"
-                      className="liquid-btn-primary px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{isKn ? "ಮಾದರಿ ಡೌನ್‌ಲೋಡ್" : "Download Sample"}</span>
-                    </a>
-                  </div>
-
-                  <p className="text-[#A1AEBB] leading-relaxed">
-                    Upload a CSV file containing columns:{" "}
-                    <code className="text-[#7DD3FC]">name</code>,{" "}
-                    <code className="text-[#7DD3FC]">selling_price</code>,{" "}
-                    <code className="text-[#7DD3FC]">purchase_cost</code>,{" "}
-                    <code className="text-[#7DD3FC]">sku</code>,{" "}
-                    <code className="text-[#7DD3FC]">barcode</code>,{" "}
-                    <code className="text-[#7DD3FC]">category</code>,{" "}
-                    <code className="text-[#7DD3FC]">section</code>,{" "}
-                    <code className="text-[#7DD3FC]">unit</code>,{" "}
-                    <code className="text-[#7DD3FC]">initial_stock</code>.
-                  </p>
-
-                  <div className="border-2 border-dashed border-white/[0.16] rounded-xl p-5 text-center bg-[#080B10]/50 hover:border-[#5EEAD4]/50 transition-colors">
-                    <input
-                      type="file"
-                      accept=".csv"
-                      onChange={(e) => e.target.files?.[0] && handlePreviewCSV(e.target.files[0])}
-                      className="block w-full text-xs text-[#A1AEBB] file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border file:border-[#5EEAD4]/40 file:text-xs file:font-semibold file:bg-[#5EEAD4]/15 file:text-[#6EE7B7] hover:file:bg-[#5EEAD4]/25 cursor-pointer"
-                    />
-                  </div>
-
-                  {/* Validation Preview */}
-                  {previewResult && (
-                    <div className="space-y-3 pt-1">
-                      <div className="flex items-center justify-between font-bold text-xs tabular-nums">
-                        <span className="text-[#F8FAFC]">
-                          Total Parsed: {previewResult.total_parsed} rows
-                        </span>
-                        <div className="flex items-center gap-3">
-                          <span className="text-[#6EE7B7]">
-                            Valid: {previewResult.valid_count}
-                          </span>
-                          <span className="text-[#FB7185]">
-                            Rejected: {previewResult.rejected_count}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="max-h-48 overflow-y-auto border border-white/[0.12] rounded-xl bg-[#080B10]/60">
-                        <table className="w-full text-[11px] divide-y divide-white/[0.08]">
-                          <thead className="bg-[#111722] text-[#A1AEBB]">
-                            <tr>
-                              <th className="p-2 text-left">Product</th>
-                              <th className="p-2 text-left">Category</th>
-                              <th className="p-2 text-right">Cost</th>
-                              <th className="p-2 text-right">Price</th>
-                              <th className="p-2 text-right">Initial Stock</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-white/[0.06]">
-                            {previewResult.valid_preview.map((r: any, idx: number) => (
-                              <tr key={idx}>
-                                <td className="p-2 font-semibold text-[#F8FAFC]">{r.name}</td>
-                                <td className="p-2 text-[#A1AEBB]">{r.category_name}</td>
-                                <td className="p-2 text-right font-mono text-[#A1AEBB]">
-                                  ₹{r.purchase_cost}
-                                </td>
-                                <td className="p-2 text-right font-mono font-bold text-[#F8FAFC]">
-                                  ₹{r.selling_price}
-                                </td>
-                                <td className="p-2 text-right font-mono text-[#6EE7B7]">
-                                  {r.initial_stock} {r.unit}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleExecuteImport}
-                        disabled={importing || previewResult.valid_count === 0}
-                        className="liquid-btn-primary w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
-                      >
-                        <span>
-                          {importing
-                            ? "Importing Records..."
-                            : `Confirm & Import ${previewResult.valid_count} Products`}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Create / Edit Category Modal (Portalled) */}
-      {isCategoryModalOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-            <div className="liquid-modal max-w-md w-full p-6 text-[#F8FAFC] space-y-4">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <FolderPlus className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">
-                      {editingCategory ? "Edit Category & Section" : "Add Category & Section"}
-                    </h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Map shelf sections and group retail SKUs cleanly.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsCategoryModalOpen(false)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close category modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {catModalError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{catModalError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSaveCategory} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Category Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    placeholder="e.g. Grains, Atta & Dals or Cold Drinks"
-                    value={catName}
-                    onChange={(e) => setCatName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Store Section / Shelf / Aisle
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Aisle 1 - Staples or Refrigerator 2"
-                    value={catSection}
-                    onChange={(e) => setCatSection(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1.5">
-                    Description (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Notes about products in this category..."
-                    value={catDesc}
-                    onChange={(e) => setCatDesc(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setIsCategoryModalOpen(false)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={catModalSubmitting}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {catModalSubmitting
-                      ? "Saving..."
-                      : editingCategory
-                      ? "Save Changes"
-                      : "Create Category"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Archive Confirmation Modal (Replaces native confirm/alert, Portalled) */}
-      {archiveTarget &&
-        createPortal(
-          <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="liquid-modal max-w-md w-full p-6 text-[#F8FAFC] space-y-4">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#FB7185]/15 border border-[#FB7185]/40 text-[#FB7185] flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">
-                      Archive {archiveTarget.type === "product" ? "Product" : "Category"}
-                    </h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5 truncate max-w-[260px]">
-                      {archiveTarget.name}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setArchiveTarget(null)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close archive dialog"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="text-xs text-[#A1AEBB] leading-relaxed">
-                {archiveTarget.type === "product"
-                  ? `Archive '${archiveTarget.name}'? It will be hidden from POS and active stock lists while preserving historical invoice & ledger records.`
-                  : `Archive category '${archiveTarget.name}'? Existing products remain intact and historical invoices are unaffected.`}
-              </p>
-
-              {archiveError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/12 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{archiveError}</span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={() => setArchiveTarget(null)}
-                  className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmArchive}
-                  disabled={archiving}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#FB7185] text-[#080B10] hover:bg-[#FB7185]/90 transition-colors disabled:opacity-50"
-                >
-                  {archiving ? "Archiving..." : "Confirm Archive"}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <ArchiveConfirmModal
+        target={archiveTarget}
+        archiving={archiving}
+        error={archiveError}
+        onConfirm={handleConfirmArchive}
+        onClose={() => setArchiveTarget(null)}
+      />
 
       {/* Barcode & Price Tag Generator Modal (Portalled) */}
       {selectedProductForStickers && (

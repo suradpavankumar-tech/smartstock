@@ -7,11 +7,20 @@ import { EmptyState } from "../components/EmptyState";
 import { KannadaText } from "../components/common/KannadaText";
 import {
   UserCheck, UserX, Plus, Shield, ShieldCheck, Mail, Phone,
-  Key, CheckCircle2, Lock, X, RefreshCw, AlertCircle, Copy,
-  Check, Search, Filter, Trash2, Edit3, Crown, ShoppingBag,
-  ArrowRightLeft, Sparkles, MessageCircle, AlertTriangle, Users,
+  Key, CheckCircle2, X, RefreshCw, AlertCircle,
+  Check, Search, Trash2, Crown, ShoppingBag,
+  ArrowRightLeft, MessageCircle, AlertTriangle, Users,
   CheckCircle, Ban
 } from "lucide-react";
+import { getErrorMessage } from "../utils/errors";
+import { StaffInviteModal } from "../features/staff/StaffInviteModal";
+import {
+  StaffCredentialCard,
+  StaffCredentialCardModal,
+} from "../features/staff/StaffCredentialCardModal";
+import { StaffRoleModal } from "../features/staff/StaffRoleModal";
+import { StaffResetPasswordModal } from "../features/staff/StaffResetPasswordModal";
+import { StaffDeleteConfirmModal } from "../features/staff/StaffDeleteConfirmModal";
 
 export const StaffPage: React.FC = () => {
   const { t, language, tData, formatDateLocalized } = useLanguage();
@@ -33,16 +42,7 @@ export const StaffPage: React.FC = () => {
   const [revokingId, setRevokingId] = useState<number | null>(null);
 
   // Success Invitation / Credential Share Modal
-  const [credentialCard, setCredentialCard] = useState<{
-    mode: "INVITE" | "RESET";
-    full_name: string;
-    email: string;
-    phone?: string;
-    role: Role;
-    secret: string;
-    inviteUrl?: string;
-    expiresAt?: string;
-  } | null>(null);
+  const [credentialCard, setCredentialCard] = useState<StaffCredentialCard | null>(null);
   const [copiedCredentials, setCopiedCredentials] = useState(false);
 
   // Edit Role Modal
@@ -81,8 +81,8 @@ export const StaffPage: React.FC = () => {
       ]);
       setStaff(staffData);
       setInvitations(inviteData);
-    } catch (err: any) {
-      setError(err.message || "Failed to load staff list");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load staff list"));
     } finally {
       setLoading(false);
     }
@@ -162,8 +162,8 @@ export const StaffPage: React.FC = () => {
       });
 
       await fetchStaff();
-    } catch (err: any) {
-      setError(err.message || "Failed to send staff invitation");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to send staff invitation"));
     } finally {
       setSubmittingInvite(false);
     }
@@ -176,8 +176,8 @@ export const StaffPage: React.FC = () => {
       await api.revokeStaffInvitation(invitationId);
       setActionToast("Staff invitation revoked.");
       await fetchStaff();
-    } catch (err: any) {
-      setError(err.message || "Failed to revoke invitation");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to revoke invitation"));
     } finally {
       setRevokingId(null);
     }
@@ -193,8 +193,8 @@ export const StaffPage: React.FC = () => {
       setEditingStaff(null);
       setActionToast("Staff role updated successfully.");
       await fetchStaff();
-    } catch (err: any) {
-      setError(err.message || "Failed to update role");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to update role"));
     } finally {
       setUpdatingRole(false);
     }
@@ -216,8 +216,8 @@ export const StaffPage: React.FC = () => {
       await api.updateStaff(member.id, { is_active: !member.is_active });
       setActionToast(`Updated account status for ${member.full_name}.`);
       await fetchStaff();
-    } catch (err: any) {
-      setError(err.message || "Failed to update staff status");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to update staff status"));
     } finally {
       setTogglingId(null);
     }
@@ -245,8 +245,8 @@ export const StaffPage: React.FC = () => {
       });
       setResettingStaff(null);
       setNewPassword("");
-    } catch (err: any) {
-      setError(err.message || "Failed to reset password");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to reset password"));
     } finally {
       setResettingPassword(false);
     }
@@ -262,8 +262,8 @@ export const StaffPage: React.FC = () => {
       setDeletingStaff(null);
       setActionToast("Staff member removed from workspace.");
       await fetchStaff();
-    } catch (err: any) {
-      setError(err.message || "Failed to remove staff member");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to remove staff member"));
     } finally {
       setDeleting(false);
     }
@@ -1105,460 +1105,49 @@ export const StaffPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal 1: Add Store Employee Modal */}
-      {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-2xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="w-12 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 block sm:hidden" />
-            <button
-              onClick={() => setShowInviteModal(false)}
-              className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg"
-            >
-              <X className="w-5 h-5" />
-            </button>
+      <StaffInviteModal
+        isOpen={showInviteModal}
+        inviteForm={inviteForm}
+        setInviteForm={setInviteForm}
+        submitting={submittingInvite}
+        onSubmit={handleInviteStaff}
+        onClose={() => setShowInviteModal(false)}
+      />
 
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-brand-100 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-lg text-slate-900 dark:text-white">
-                  Add Store Employee
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Create secure staff credentials with role-based Kirana access permissions.
-                </p>
-              </div>
-            </div>
+      <StaffCredentialCardModal
+        card={credentialCard}
+        businessName={currentBusiness?.name || "SmartStock Store"}
+        copiedCredentials={copiedCredentials}
+        getShareText={getCredentialShareText}
+        onCopy={copyToClipboard}
+        onWhatsAppShare={openWhatsAppShare}
+        onClose={() => setCredentialCard(null)}
+      />
 
-            <form onSubmit={handleInviteStaff} className="space-y-4">
-              {/* Full Name */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name (ಹೆಸರು) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Ramesh Pujar"
-                  value={inviteForm.full_name}
-                  onChange={(e) => setInviteForm({ ...inviteForm, full_name: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
+      <StaffRoleModal
+        editingStaff={editingStaff}
+        newSelectedRole={newSelectedRole}
+        setNewSelectedRole={setNewSelectedRole}
+        updatingRole={updatingRole}
+        onUpdateRole={handleUpdateRole}
+        onClose={() => setEditingStaff(null)}
+      />
 
-              {/* Mobile Phone & Email */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Mobile Number (WhatsApp)
-                  </label>
-                  <input
-                    type="tel"
-                    placeholder="e.g. 9845012345"
-                    value={inviteForm.phone}
-                    onChange={(e) => setInviteForm({ ...inviteForm, phone: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-0.5">Used for 1-click WhatsApp credentials</p>
-                </div>
+      <StaffResetPasswordModal
+        resettingStaff={resettingStaff}
+        newPassword={newPassword}
+        setNewPassword={setNewPassword}
+        resettingPassword={resettingPassword}
+        onSubmit={handleResetPassword}
+        onClose={() => setResettingStaff(null)}
+      />
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Email Address *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="cashier@smartstock.in"
-                    value={inviteForm.email}
-                    onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  />
-                  <p className="text-[10px] text-slate-400 mt-0.5">Used to log into the SmartStock portal</p>
-                </div>
-              </div>
-
-              {/* Role Selection Cards */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                  Select Role & Capabilities *
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <div
-                    onClick={() => setInviteForm({ ...inviteForm, role: "CASHIER" })}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      inviteForm.role === "CASHIER"
-                        ? "border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20"
-                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <ShoppingBag
-                        className={`w-4 h-4 ${
-                          inviteForm.role === "CASHIER" ? "text-emerald-600" : "text-slate-400"
-                        }`}
-                      />
-                      <span className="font-bold text-xs text-slate-900 dark:text-white">
-                        Counter Cashier
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                      POS billing and customer Khata ledger only. <strong>Purchase costs & margins are strictly hidden.</strong>
-                    </p>
-                  </div>
-
-                  <div
-                    onClick={() => setInviteForm({ ...inviteForm, role: "MANAGER" })}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      inviteForm.role === "MANAGER"
-                        ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 ring-2 ring-blue-500/20"
-                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-slate-50"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <ShieldCheck
-                        className={`w-4 h-4 ${
-                          inviteForm.role === "MANAGER" ? "text-blue-600" : "text-slate-400"
-                        }`}
-                      />
-                      <span className="font-bold text-xs text-slate-900 dark:text-white">
-                        Store Manager
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                      Full inventory, purchase orders, receiving, and expenses. Cannot edit owner UPI or tax setup.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
-                The invited employee receives a single-use link to set their own secure password (or sign in with their existing SmartStock account) before gaining access.
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowInviteModal(false)}
-                  className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingInvite}
-                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold shadow-sm disabled:opacity-50 flex items-center gap-2"
-                >
-                  {submittingInvite ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Creating Invite...
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-4 h-4" />
-                      Send Invitation Link
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 2: Success Credential Share Modal */}
-      {credentialCard && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
-          <div className="bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800/80 rounded-t-[28px] sm:rounded-2xl max-w-md w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="w-12 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 block sm:hidden" />
-            <button
-              onClick={() => setCredentialCard(null)}
-              className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="text-center mb-4">
-              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center justify-center mx-auto mb-2">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-lg text-slate-900 dark:text-white">
-                {credentialCard.mode === "INVITE" ? "Invitation Link Ready!" : "Password Reset Complete"}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {credentialCard.mode === "INVITE"
-                  ? "Share this single-use acceptance link directly with the staff member."
-                  : "Share the updated password securely with the staff member. Old sessions are logged out."}
-              </p>
-            </div>
-
-            {/* Credential / Invite Slip */}
-            <div className="bg-slate-50 dark:bg-slate-800/70 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-4 space-y-2.5 font-mono text-xs text-slate-800 dark:text-slate-200">
-              <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-2">
-                <span className="text-slate-400 uppercase text-[10px]">Shop Name:</span>
-                <span className="font-bold">{currentBusiness?.name || "SmartStock Store"}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-400">Staff Name:</span>
-                <span className="font-semibold">{credentialCard.full_name}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-400">Assigned Role:</span>
-                <span className="font-bold text-brand-600 dark:text-brand-400">{credentialCard.role}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-slate-400">Email:</span>
-                <span className="font-bold">{credentialCard.email}</span>
-              </div>
-              {credentialCard.mode === "INVITE" ? (
-                <div className="bg-emerald-50 dark:bg-emerald-950/40 p-2.5 rounded border border-emerald-200 dark:border-emerald-900/60 space-y-1">
-                  <div className="text-emerald-800 dark:text-emerald-300 font-semibold text-[11px]">
-                    Invitation Link (Expires in 72h):
-                  </div>
-                  <div className="text-[11px] break-all text-emerald-950 dark:text-emerald-100 select-all">
-                    {credentialCard.inviteUrl}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex justify-between items-center bg-amber-50 dark:bg-amber-950/40 p-2 rounded border border-amber-200 dark:border-amber-900/60">
-                  <span className="text-amber-800 dark:text-amber-300 font-semibold">New Password:</span>
-                  <span className="font-extrabold text-base text-amber-900 dark:text-amber-200 tracking-wider">
-                    {credentialCard.secret}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between items-center text-[10px] text-slate-400 pt-1">
-                <span>Portal URL:</span>
-                <span>{window.location.origin}</span>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="grid grid-cols-2 gap-3 mt-5">
-              <button
-                onClick={() => copyToClipboard(getCredentialShareText(credentialCard))}
-                className="flex items-center justify-center gap-1.5 px-3 py-2.5 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition-colors"
-              >
-                {copiedCredentials ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    Copy Login Card
-                  </>
-                )}
-              </button>
-
-              <button
-                onClick={() =>
-                  openWhatsAppShare(credentialCard.phone, getCredentialShareText(credentialCard))
-                }
-                className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm"
-              >
-                <MessageCircle className="w-4 h-4" />
-                Send on WhatsApp
-              </button>
-            </div>
-
-            <button
-              onClick={() => setCredentialCard(null)}
-              className="w-full mt-3 py-2 text-center text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-            >
-              Done & Close
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 3: Change Role Modal */}
-      {editingStaff && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-2xl max-w-md w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="w-12 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 block sm:hidden" />
-            <button
-              onClick={() => setEditingStaff(null)}
-              className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <h3 className="font-bold text-base text-slate-900 dark:text-white mb-1">
-              Change Employee Role
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Update access privileges for <strong>{editingStaff.full_name}</strong> ({editingStaff.email}).
-            </p>
-
-            <div className="space-y-3 mb-5">
-              <label
-                onClick={() => setNewSelectedRole("CASHIER")}
-                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  newSelectedRole === "CASHIER"
-                    ? "border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20"
-                    : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                }`}
-              >
-                <ShoppingBag className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
-                <div>
-                  <div className="font-bold text-xs text-slate-900 dark:text-white">
-                    Counter Cashier (ಕ್ಯಾಷಿಯರ್)
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Fast POS billing & Khata ledger. Wholesale costs & margins hidden.
-                  </div>
-                </div>
-              </label>
-
-              <label
-                onClick={() => setNewSelectedRole("MANAGER")}
-                className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  newSelectedRole === "MANAGER"
-                    ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 ring-2 ring-blue-500/20"
-                    : "border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                }`}
-              >
-                <ShieldCheck className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
-                <div>
-                  <div className="font-bold text-xs text-slate-900 dark:text-white">
-                    Store Manager (ಮ್ಯಾನೇಜರ್)
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Manage inventory, purchase orders, receiving, and daily store expenses.
-                  </div>
-                </div>
-              </label>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setEditingStaff(null)}
-                className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={updatingRole || newSelectedRole === editingStaff.role}
-                onClick={handleUpdateRole}
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold disabled:opacity-50 flex items-center gap-2"
-              >
-                {updatingRole ? "Saving..." : "Save Role"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 4: Reset PIN / Password Modal */}
-      {resettingStaff && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-2xl max-w-md w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="w-12 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 block sm:hidden" />
-            <button
-              onClick={() => setResettingStaff(null)}
-              className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Key className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                  Reset PIN / Password
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Update credentials for <strong>{resettingStaff.full_name}</strong>
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    New Password (min 8 characters) *
-                  </label>
-                </div>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  placeholder="Minimum 8 characters"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Allowed only for single-store staff created via this store&apos;s invitation. Immediately revokes active sessions.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setResettingStaff(null)}
-                  className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={resettingPassword || !newPassword.trim()}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold disabled:opacity-50 flex items-center gap-2"
-                >
-                  {resettingPassword ? "Updating..." : "Reset Password"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 5: Delete Confirm Modal */}
-      {deletingStaff && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-2xl max-w-sm w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-            <div className="w-12 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 block sm:hidden" />
-            <div className="w-12 h-12 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <h3 className="font-bold text-base text-slate-900 dark:text-white text-center mb-1">
-              Remove Employee?
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mb-5">
-              Are you sure you want to remove <strong>{deletingStaff.full_name}</strong> from this store? Their login credentials will be revoked immediately.
-            </p>
-
-            <div className="flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingStaff(null)}
-                className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleDeleteStaff}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold disabled:opacity-50"
-              >
-                {deleting ? "Removing..." : "Yes, Remove"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <StaffDeleteConfirmModal
+        deletingStaff={deletingStaff}
+        deleting={deleting}
+        onConfirm={handleDeleteStaff}
+        onClose={() => setDeletingStaff(null)}
+      />
     </div>
   );
 };

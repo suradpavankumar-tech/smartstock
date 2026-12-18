@@ -851,12 +851,12 @@ def _execute_action_domain_writes(
             "payment_id": payment.id,
             "customer_id": cust.id,
             "customer_name": cust.name,
-            "amount_paid": payment.amount,
+            "amount_paid": round(float(payment.amount or 0), 2),
             "payment_method": payment.payment_method,
             "allocations_count": len(payment.allocations),
-            "legacy_applied": payment.unallocated_legacy_applied,
+            "legacy_applied": round(float(payment.unallocated_legacy_applied or 0), 2),
             "previous_balance": old_bal,
-            "remaining_balance": cust.outstanding_balance,
+            "remaining_balance": round(float(cust.outstanding_balance or 0), 2),
         }
 
     if action_type == "IMPORT_DOCUMENT_ITEMS":

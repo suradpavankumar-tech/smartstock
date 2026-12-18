@@ -58,9 +58,9 @@ def answer_business_question(
     ]
     if any(k in q for k in khata_keywords):
         customers = db.query(Customer).filter(Customer.business_id == business_id).all()
-        due_customers = [c for c in customers if (c.outstanding_balance or 0.0) > 0.0]
-        cleared_customers = [c for c in customers if (c.outstanding_balance or 0.0) <= 0.0]
-        total_due = sum(c.outstanding_balance for c in due_customers)
+        due_customers = [c for c in customers if float(c.outstanding_balance or 0) > 0.0]
+        cleared_customers = [c for c in customers if float(c.outstanding_balance or 0) <= 0.0]
+        total_due = round(sum(float(c.outstanding_balance or 0) for c in due_customers), 2)
         
         # Check if query asks for a specific customer
         specific_cust = None
@@ -77,7 +77,7 @@ def answer_business_question(
         ]
 
         if specific_cust:
-            bal = specific_cust.outstanding_balance or 0.0
+            bal = round(float(specific_cust.outstanding_balance or 0), 2)
             status = "critical" if bal > 100 else ("warning" if bal > 0 else "positive")
             if is_kn:
                 exec_sum = f"ಗ್ರಾಹಕ {specific_cust.name} ಅವರ ಪ್ರಸ್ತುತ ಖಾತಾ ಬಾಕಿ ಮೊತ್ತ ₹{bal:,.2f} ಆಗಿದೆ."
@@ -130,7 +130,7 @@ def answer_business_question(
 
             table_rows = []
             for c in customers:
-                bal = c.outstanding_balance or 0.0
+                bal = round(float(c.outstanding_balance or 0), 2)
                 status_str = f"Pending Due (₹{bal:,.2f})" if bal > 0 else "Fully Settled"
                 table_rows.append([c.name, c.phone or "N/A", f"₹{bal:,.2f}", status_str])
 
@@ -852,12 +852,12 @@ def answer_business_question(
     if any(k in q for k in expense_keywords):
         _require_privileged_assistant_role(role, "Operating expenses register")
         expenses = db.query(Expense).filter(Expense.business_id == business_id).order_by(Expense.expense_date.desc()).all()
-        total_exp = sum(e.amount for e in expenses)
+        total_exp = round(sum(float(e.amount or 0) for e in expenses), 2)
         
         # Group by category
         cat_exp: Dict[str, float] = {}
         for e in expenses:
-            cat_exp[e.category] = cat_exp.get(e.category, 0.0) + e.amount
+            cat_exp[e.category] = round(cat_exp.get(e.category, 0.0) + float(e.amount or 0), 2)
         
         top_exp_cat = max(cat_exp.items(), key=lambda x: x[1]) if cat_exp else ("None", 0.0)
 
@@ -930,8 +930,8 @@ def answer_business_question(
     _require_privileged_assistant_role(role, "Store 360 executive financial overview")
     summary = get_financial_summary(db, business_id)
     customers = db.query(Customer).filter(Customer.business_id == business_id).all()
-    due_customers = [c for c in customers if (c.outstanding_balance or 0.0) > 0.0]
-    total_due = sum(c.outstanding_balance for c in due_customers)
+    due_customers = [c for c in customers if float(c.outstanding_balance or 0) > 0.0]
+    total_due = round(sum(float(c.outstanding_balance or 0) for c in due_customers), 2)
     prods = db.query(Product).filter(Product.business_id == business_id, Product.is_archived == False).all()
 
     thinking_steps = [

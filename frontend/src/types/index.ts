@@ -186,6 +186,11 @@ export interface Invoice {
   total_cost: number;
   paid_amount?: number;
   credit_amount?: number;
+  promo_code?: string;
+  promo_discount_amount?: number;
+  loyalty_points_earned?: number;
+  loyalty_points_redeemed?: number;
+  loyalty_discount_amount?: number;
   payment_method: PaymentMethod;
   payment_status: string;
   status: InvoiceStatus;
@@ -303,6 +308,7 @@ export interface Customer {
   address?: string;
   gstin?: string;
   outstanding_balance: number;
+  loyalty_points?: number;
   created_at: string;
 }
 
@@ -585,7 +591,7 @@ export interface AssistantMetricCard {
 export interface AssistantDataTable {
   title: string;
   columns: string[];
-  rows: any[][];
+  rows: (string | number | boolean | null | undefined)[][];
 }
 
 export interface AssistantResponse {
@@ -602,7 +608,7 @@ export interface AssistantResponse {
   actionable_recommendations?: string[];
   metric_definition: string;
   date_range_explained: string;
-  supporting_data?: any;
+  supporting_data?: Record<string, unknown>;
   drilldown_route: string;
   data_limitation_notes: string;
   source_tables?: string[];
@@ -794,6 +800,29 @@ export interface AIActionShortcut {
   mode?: AIModeType | null;
 }
 
+export interface AIApprovalPreviewItem {
+  product_id?: number;
+  product_name?: string;
+  quantity_ordered?: number;
+  quantity?: number;
+  unit_cost?: number;
+  [key: string]: unknown;
+}
+
+export interface AIApprovalPreview {
+  supplier_name?: string;
+  estimated_total?: number;
+  total_amount?: number;
+  items?: AIApprovalPreviewItem[];
+  [key: string]: string | number | boolean | null | undefined | AIApprovalPreviewItem[];
+}
+
+export interface AIApprovalExecutionResult {
+  message?: string;
+  po_number?: string;
+  [key: string]: unknown;
+}
+
 export interface AIApproval {
   id: number;
   business_id: number;
@@ -802,11 +831,11 @@ export interface AIApproval {
   action_type: string;
   title: string;
   summary: string;
-  preview: Record<string, any>;
+  preview: AIApprovalPreview;
   idempotency_key: string;
   status: "PENDING" | "EXECUTING" | "EXECUTED" | "REJECTED" | "FAILED" | string;
   decision_note?: string | null;
-  execution_result?: Record<string, any> | null;
+  execution_result?: AIApprovalExecutionResult | null;
   created_at: string;
   decided_at?: string | null;
   executed_at?: string | null;
@@ -885,8 +914,8 @@ export interface AIWorkflow {
   natural_language_rule: string;
   trigger_type: "SCHEDULED" | "EVENT" | "MANUAL" | string;
   schedule_cron?: string | null;
-  condition: Record<string, any>;
-  action: Record<string, any>;
+  condition: Record<string, unknown>;
+  action: Record<string, unknown>;
   requires_approval: boolean;
   is_active: boolean;
   last_run_at?: string | null;
@@ -904,7 +933,7 @@ export interface AIAlert {
   title: string;
   what_happened: string;
   why_it_matters: string;
-  supporting_data: Record<string, any>;
+  supporting_data: Record<string, unknown>;
   recommended_action: string;
   recommended_tab?: string | null;
   status: "ACTIVE" | "ACKNOWLEDGED" | "RESOLVED" | "DISMISSED" | string;
@@ -922,7 +951,7 @@ export interface AIDocument {
   file_size_bytes: number;
   extraction_status: string;
   raw_excerpt?: string | null;
-  extracted: Record<string, any>;
+  extracted: Record<string, unknown>;
   created_at: string;
 }
 
@@ -964,6 +993,412 @@ export interface AIObservability {
   approvals_rejected: number;
   active_alerts: number;
   benchmark_pass_rate?: number | null;
-  recent_tasks: Record<string, any>[];
+  recent_tasks: Record<string, unknown>[];
 }
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  full_name: string;
+  phone?: string;
+  business_name: string;
+  city: string;
+  district: string;
+  state?: string;
+  gstin?: string;
+}
+
+export interface AuthSessionResponse {
+  access_token: string;
+  user_id: number;
+  business_id: number;
+  role: string;
+  business_name: string;
+}
+
+export interface ProductCreateRequest {
+  name: string;
+  description?: string;
+  sku?: string;
+  barcode?: string;
+  category_id?: number;
+  supplier_id?: number;
+  unit: string;
+  purchase_cost: number;
+  selling_price: number;
+  tax_rate_percent: number;
+  initial_stock: number;
+  reorder_threshold: number;
+  min_order_qty?: number;
+  batch_number?: string;
+  expiry_date?: string;
+}
+
+export interface ProductUpdateRequest {
+  name?: string;
+  description?: string;
+  sku?: string;
+  barcode?: string;
+  category_id?: number | null;
+  supplier_id?: number | null;
+  unit?: string;
+  purchase_cost?: number;
+  selling_price?: number;
+  tax_rate_percent?: number;
+  reorder_threshold?: number;
+  min_order_qty?: number;
+  is_archived?: boolean;
+}
+
+export interface CsvPreviewRow {
+  id?: number | null;
+  name: string;
+  sku?: string | null;
+  barcode?: string | null;
+  category_name: string;
+  section_name: string;
+  unit: string;
+  selling_price: number;
+  purchase_cost: number;
+  initial_stock: number | null;
+  reorder_threshold: number;
+  min_order_qty: number;
+  tax_rate_percent: number;
+  row_number: number;
+}
+
+export interface CsvRejectedRow {
+  row_number: number;
+  product_name?: string;
+  raw_data?: Record<string, unknown>;
+  reason: string;
+}
+
+export interface CsvImportPreviewResult {
+  filename: string;
+  total_parsed: number;
+  valid_count: number;
+  rejected_count: number;
+  valid_preview: CsvPreviewRow[];
+  rejected_rows: CsvRejectedRow[];
+}
+
+export interface CsvImportExecuteResult {
+  total_rows: number;
+  imported_count: number;
+  rejected_count: number;
+  rejected_rows: CsvRejectedRow[];
+}
+
+export interface LowStockAlert {
+  product_id: number;
+  product_name: string;
+  sku?: string | null;
+  barcode?: string | null;
+  current_stock: number;
+  reorder_threshold: number;
+  min_order_qty: number;
+  unit: string;
+  unit_cost: number;
+  supplier_name?: string | null;
+  supplier_lead_time_days?: number | null;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | string;
+  estimated_depletion_days?: number | null;
+  explanation: string;
+}
+
+export interface InvoiceItemCreateInput {
+  product_id: number;
+  quantity: number;
+  unit_price: number;
+  discount_amount?: number;
+}
+
+export interface InvoiceCreateRequest {
+  customer_id?: number;
+  customer_name?: string;
+  customer_phone?: string;
+  payment_method: PaymentMethod;
+  discount_amount?: number;
+  promo_code?: string;
+  redeem_loyalty_points?: number;
+  paid_amount?: number;
+  notes?: string;
+  idempotency_key?: string;
+  items: InvoiceItemCreateInput[];
+}
+
+export interface SupplierCreateRequest {
+  name: string;
+  contact_person?: string;
+  phone?: string;
+  email?: string;
+  gstin?: string;
+  address?: string;
+  lead_time_days?: number;
+  payment_terms_days?: number;
+}
+
+export interface SupplierUpdateRequest {
+  name?: string;
+  contact_person?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+  address?: string | null;
+  lead_time_days?: number;
+  payment_terms_days?: number;
+  is_active?: string;
+}
+
+export interface PurchaseOrderCreateRequest {
+  supplier_id: number;
+  order_date?: string;
+  expected_delivery_date?: string;
+  notes?: string;
+  items: Array<{
+    product_id: number;
+    quantity_ordered: number;
+    unit_cost: number;
+    tax_rate_percent?: number;
+  }>;
+}
+
+export interface PurchaseReceiveRequest {
+  notes?: string;
+  idempotency_key?: string;
+  items: Array<{
+    po_item_id: number;
+    quantity_received_now: number;
+    batch_number?: string;
+    expiry_date?: string;
+  }>;
+}
+
+export interface CustomerCreateRequest {
+  name: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  gstin?: string;
+}
+
+export interface ExpenseCreateRequest {
+  category: string;
+  title: string;
+  amount: number;
+  payment_method: string;
+  expense_date?: string;
+  notes?: string;
+}
+
+export interface DelaySimulationProduct {
+  product_id: number;
+  product_name: string;
+  unit: string;
+  current_stock: number;
+  daily_burn_rate: number;
+  avg_daily_demand: number;
+  normal_lead_time_days: number;
+  simulated_lead_time_days: number;
+  days_until_stockout: number;
+  buffer_days: number;
+  projected_units_short: number;
+  potential_lost_revenue: number;
+  lost_revenue: number;
+  risk_level: "CRITICAL" | "WARNING" | "SAFE" | string;
+  status_label: string;
+  is_baseline_estimate: boolean;
+}
+
+export interface DelaySimulationResult {
+  scenario_type: string;
+  assumptions: string;
+  simulated_delay_days: number;
+  impacted_products_count: number;
+  stockout_products_count: number;
+  total_potential_lost_revenue: number;
+  estimated_lost_revenue: number;
+  impacted_products: DelaySimulationProduct[];
+  vulnerable_products: DelaySimulationProduct[];
+  recommendation: string;
+}
+
+export interface DemandSimulationLine {
+  product_id: number;
+  product_name: string;
+  unit: string;
+  current_stock: number;
+  normal_daily_burn: number;
+  simulated_daily_burn: number;
+  normal_runway_days: number;
+  simulated_runway_days: number;
+  emergency_order_units: number;
+  capital_required: number;
+  urgency: "CRITICAL" | "HIGH" | "NORMAL" | string;
+  is_baseline_estimate: boolean;
+}
+
+export interface DemandSimulationResult {
+  scenario_type: string;
+  assumptions: string;
+  demand_change_percent: number;
+  critical_lines_count: number;
+  total_capital_needed_for_reorder: number;
+  additional_capital_required: number;
+  projected_additional_profit: number;
+  depletion_acceleration: string;
+  critical_lines: DemandSimulationLine[];
+  summary: string;
+}
+
+export interface PriceSimulationProduct {
+  product_id: number;
+  product_name: string;
+  unit: string;
+  base_selling_price: number;
+  simulated_selling_price: number;
+  purchase_cost: number;
+  base_unit_margin: number;
+  simulated_unit_margin: number;
+  base_margin_percent: number;
+  simulated_margin_percent: number;
+  base_monthly_units: number;
+  simulated_monthly_units: number;
+  monthly_revenue_delta: number;
+  monthly_profit_delta: number;
+}
+
+export interface PriceSimulationResult {
+  scenario_type: string;
+  price_change_percent: number;
+  elasticity_coefficient: number;
+  total_baseline_monthly_revenue: number;
+  total_simulated_monthly_revenue: number;
+  monthly_revenue_delta: number;
+  total_baseline_monthly_profit: number;
+  total_simulated_monthly_profit: number;
+  monthly_profit_delta: number;
+  products_simulated_count: number;
+  product_results: PriceSimulationProduct[];
+  recommendation: string;
+}
+
+export interface AIWorkflowRunResult {
+  status?: string;
+  summary?: string;
+  approval_id?: number | null;
+  [key: string]: unknown;
+}
+
+export interface OfflineQueueItem {
+  client_uuid: string;
+  action_type: string;
+  payload: Record<string, unknown>;
+  created_at_client: string;
+}
+
+export interface SyncItemResult {
+  client_uuid: string;
+  status: string;
+  server_id?: string | null;
+  message: string;
+}
+
+export interface SyncPushResponse {
+  processed_count: number;
+  skipped_count: number;
+  failed_count: number;
+  results: SyncItemResult[];
+}
+
+export interface SyncStatusResponse {
+  server_time?: string;
+  active_business_id?: number;
+  business_name?: string;
+  pending_conflicts_count?: number;
+  connection_status?: string;
+  status?: string;
+}
+
+export interface Gstr3bOutwardSupplyRow {
+  section: string;
+  taxable_value: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  igst_amount: number;
+  total_tax: number;
+  invoice_count: number;
+}
+
+export interface Gstr3bItcSummary {
+  eligible_purchase_value: number;
+  cgst_itc: number;
+  sgst_itc: number;
+  igst_itc: number;
+  total_itc: number;
+  purchase_receipts_count: number;
+}
+
+export interface Gstr3bReportOut {
+  month: string;
+  start_date: string;
+  end_date: string;
+  table_3_1_outward: Gstr3bOutwardSupplyRow[];
+  outward_taxable_value: number;
+  outward_cgst: number;
+  outward_sgst: number;
+  outward_igst: number;
+  total_outward_tax: number;
+  table_4_itc: Gstr3bItcSummary;
+  net_cgst_payable: number;
+  net_sgst_payable: number;
+  net_igst_payable: number;
+  net_cash_tax_payable: number;
+  itc_carry_forward: number;
+  notes?: string | null;
+}
+
+export interface PromoCode {
+  id: number;
+  business_id: number;
+  code: string;
+  description?: string | null;
+  discount_type: "PERCENT" | "FIXED";
+  discount_value: number;
+  min_order_amount: number;
+  max_discount?: number | null;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  usage_limit?: number | null;
+  times_used: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PromoCodeCreateRequest {
+  code: string;
+  description?: string;
+  discount_type: "PERCENT" | "FIXED";
+  discount_value: number;
+  min_order_amount?: number;
+  max_discount?: number;
+  valid_from?: string;
+  valid_until?: string;
+  usage_limit?: number;
+  is_active?: boolean;
+}
+
+export type PromoCodeUpdateRequest = Partial<PromoCodeCreateRequest>;
+
+export interface PromoValidateResponse {
+  valid: boolean;
+  code: string;
+  discount_type: "PERCENT" | "FIXED";
+  discount_value: number;
+  discount_amount: number;
+  final_amount: number;
+  message: string;
+}
+
 

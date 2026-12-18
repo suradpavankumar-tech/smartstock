@@ -3,6 +3,7 @@ import { AnomalyAlert, AnomalySeverity, AnomalyStatus } from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
 import { EmptyState } from "../components/EmptyState";
+import { getErrorMessage } from "../utils/errors";
 import {
   ShieldAlert, AlertTriangle, CheckCircle2, Clock, Check,
   Filter, X, RefreshCw, Eye, ArrowRight, ShieldCheck, Zap, Info, Search
@@ -31,8 +32,8 @@ export const AnomaliesPage: React.FC<AnomaliesPageProps> = ({ onNavigateTab }) =
     try {
       const data = await api.getAnomalies();
       setAlerts(data);
-    } catch (err: any) {
-      setError(err.message || "Failed to load anomaly detection alerts");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load anomaly detection alerts"));
     } finally {
       setLoading(false);
     }
@@ -51,8 +52,8 @@ export const AnomaliesPage: React.FC<AnomaliesPageProps> = ({ onNavigateTab }) =
       setSelectedAlert(null);
       setResolutionNotes("");
       await fetchAlerts();
-    } catch (err: any) {
-      alert(err.message || "Failed to resolve anomaly alert");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to resolve anomaly alert"));
     } finally {
       setSubmitting(false);
     }
@@ -549,7 +550,7 @@ export const AnomaliesPage: React.FC<AnomaliesPageProps> = ({ onNavigateTab }) =
                   </label>
                   <select
                     value={resolutionStatus}
-                    onChange={(e) => setResolutionStatus(e.target.value as any)}
+                    onChange={(e) => setResolutionStatus(e.target.value as "RESOLVED" | "DISMISSED")}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
                   >
                     <option value="RESOLVED">Resolved (Action Taken / Verified)</option>

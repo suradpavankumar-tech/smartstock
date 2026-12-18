@@ -86,6 +86,7 @@ class CustomerOut(BaseModel):
     address: Optional[str] = None
     gstin: Optional[str] = None
     outstanding_balance: float
+    loyalty_points: float = 0.0
     created_at: datetime
 
     class Config:

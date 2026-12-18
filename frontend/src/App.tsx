@@ -11,6 +11,7 @@ import { MobileMoreMenu } from "./components/common/MobileMoreMenu";
 import { FloatingAiLauncher } from "./components/ai/FloatingAiLauncher";
 import { AIModeType, InvitationPreview } from "./types";
 import { api } from "./services/api";
+import { getErrorMessage } from "./utils/errors";
 
 // Route-level code splitting via React.lazy
 const LandingPage = lazy(() => import("./pages/LandingPage").then((m) => ({ default: m.LandingPage })));
@@ -127,8 +128,8 @@ const MainLayout: React.FC = () => {
       .then((res) => {
         if (!cancelled) setPendingInvitePreview(res);
       })
-      .catch((err: any) => {
-        if (!cancelled) setInviteError(err.message || "Invitation invalid or expired.");
+      .catch((err: unknown) => {
+        if (!cancelled) setInviteError(getErrorMessage(err, "Invitation invalid or expired."));
       });
     return () => {
       cancelled = true;
@@ -150,8 +151,8 @@ const MainLayout: React.FC = () => {
       await acceptInvitation({ token: pendingInviteToken });
       dismissPendingInvite();
       setCurrentTab("overview");
-    } catch (err: any) {
-      setInviteError(err.message || "Could not accept invitation.");
+    } catch (err: unknown) {
+      setInviteError(getErrorMessage(err, "Could not accept invitation."));
     } finally {
       setAcceptingInvite(false);
     }

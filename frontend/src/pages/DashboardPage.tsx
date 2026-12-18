@@ -27,6 +27,7 @@ import {
 } from "../types";
 import { useLanguage } from "../context/LanguageContext";
 import { useAuth } from "../context/AuthContext";
+import { getErrorMessage } from "../utils/errors";
 import { NavItemKey } from "../components/Sidebar";
 import { CashTillWidget } from "../components/common/CashTillWidget";
 import { PrintableReceipt } from "../components/common/PrintableReceipt";
@@ -119,8 +120,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         setExpenses(expList);
         setCashShift(currentShift);
         if (bizProfile) setBusiness(bizProfile);
-      } catch (err: any) {
-        setError(err.message || "Failed to load dashboard telemetry");
+      } catch (err: unknown) {
+        setError(getErrorMessage(err, "Failed to load dashboard telemetry"));
       } finally {
         setLoading(false);
         setRefreshing(false);

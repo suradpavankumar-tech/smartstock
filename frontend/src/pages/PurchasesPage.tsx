@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
 import {
   Truck,
   Plus,
@@ -9,21 +8,15 @@ import {
   RefreshCw,
   MessageCircle,
   Printer,
-  Mail,
-  FileText,
-  X,
-  Send,
-  Copy,
-  Check,
   Search,
   Filter,
   PackageCheck,
   ShieldCheck,
   Eye,
-  Trash2,
+  X,
 } from "lucide-react";
 import { api } from "../services/api";
-import { PurchaseOrder, Supplier, Product, Business, POStatus } from "../types";
+import { PurchaseOrder, Supplier, Product, Business } from "../types";
 import { useLanguage } from "../context/LanguageContext";
 import { KannadaText } from "../components/common/KannadaText";
 import {
@@ -31,57 +24,21 @@ import {
   buildWhatsAppUrl,
   openWhatsAppUrl,
 } from "../utils/whatsapp";
-
-type POStatusTab = "ALL" | "ORDERED" | "PARTIALLY_RECEIVED" | "COMPLETED";
-
-const toLocalISODate = (dateObj: Date): string => {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
-  const d = String(dateObj.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-};
-
-const addDaysLocalISO = (baseIso: string, days: number): string => {
-  const [y, m, d] = baseIso.split("-").map(Number);
-  const dt = new Date(y, (m || 1) - 1, d || 1);
-  dt.setDate(dt.getDate() + Math.max(0, days));
-  return toLocalISODate(dt);
-};
-
-const STATUS_CONFIG: Record<POStatus, { badge: string; dot: string; label: string }> = {
-  DRAFT: {
-    badge: "bg-white/[0.06] text-[#A1AEBB] border-white/[0.15]",
-    dot: "bg-[#A1AEBB]",
-    label: "Draft",
-  },
-  ORDERED: {
-    badge: "bg-[#FBBF24]/12 text-[#FBBF24] border-[#FBBF24]/35",
-    dot: "bg-[#FBBF24]",
-    label: "Ordered",
-  },
-  PARTIALLY_RECEIVED: {
-    badge: "bg-[#7DD3FC]/12 text-[#7DD3FC] border-[#7DD3FC]/35",
-    dot: "bg-[#7DD3FC]",
-    label: "Partial",
-  },
-  COMPLETED: {
-    badge: "bg-[#6EE7B7]/12 text-[#6EE7B7] border-[#6EE7B7]/35",
-    dot: "bg-[#6EE7B7]",
-    label: "Completed",
-  },
-  CANCELLED: {
-    badge: "bg-[#FB7185]/12 text-[#FB7185] border-[#FB7185]/35",
-    dot: "bg-[#FB7185]",
-    label: "Cancelled",
-  },
-};
-
-interface DraftOrderItem {
-  product_id: number;
-  quantity: number;
-  cost: number;
-  tax_rate_percent: number;
-}
+import { getErrorMessage } from "../utils/errors";
+import {
+  addDaysLocalISO,
+  DraftOrderItem,
+  POStatusTab,
+  ReceiveInputEntry,
+  STATUS_CONFIG,
+  toLocalISODate,
+} from "../features/purchases/poHelpers";
+import { PurchaseOrderDetailModal } from "../features/purchases/PurchaseOrderDetailModal";
+import { PurchaseTransmitModal } from "../features/purchases/PurchaseTransmitModal";
+import { PurchasePrintModal } from "../features/purchases/PurchasePrintModal";
+import { PurchaseCreateModal } from "../features/purchases/PurchaseCreateModal";
+import { PurchaseReceiveModal } from "../features/purchases/PurchaseReceiveModal";
+import { QuickSupplierModal } from "../features/purchases/QuickSupplierModal";
 
 export const PurchasesPage: React.FC = () => {
   const { t, language, formatMoney, tData } = useLanguage();
@@ -126,9 +83,7 @@ export const PurchasesPage: React.FC = () => {
 
   // Receive PO Modal
   const [receivingPO, setReceivingPO] = useState<PurchaseOrder | null>(null);
-  const [receiveInputs, setReceiveInputs] = useState<{
-    [itemId: number]: { qty: number; batch?: string; expiry?: string };
-  }>({});
+  const [receiveInputs, setReceiveInputs] = useState<Record<number, ReceiveInputEntry>>({});
   const [receiveNotes, setReceiveNotes] = useState("");
   const [receiveIdempotencyKey, setReceiveIdempotencyKey] = useState<string>("");
   const [receiveSubmitting, setReceiveSubmitting] = useState(false);
@@ -186,8 +141,8 @@ export const PurchasesPage: React.FC = () => {
           setIsNewOrderModalOpen(true);
         }
       }
-    } catch (err: any) {
-      setPageError(err.message || "Failed to load purchase orders");
+    } catch (err: unknown) {
+      setPageError(getErrorMessage(err, "Failed to load purchase orders"));
     } finally {
       setLoading(false);
     }
@@ -406,8 +361,8 @@ export const PurchasesPage: React.FC = () => {
       setShowTextPreview(false);
       setCopiedText(false);
       setTransmittedPO(created);
-    } catch (err: any) {
-      setCreateError(err.message || "Failed to create Purchase Order");
+    } catch (err: unknown) {
+      setCreateError(getErrorMessage(err, "Failed to create Purchase Order"));
     } finally {
       setCreateSubmitting(false);
     }
@@ -438,8 +393,8 @@ export const PurchasesPage: React.FC = () => {
       setQuickSupplierName("");
       setQuickSupplierPhone("");
       setQuickSupplierGstin("");
-    } catch (err: any) {
-      setQuickSupplierError(err.message || "Failed to register supplier");
+    } catch (err: unknown) {
+      setQuickSupplierError(getErrorMessage(err, "Failed to register supplier"));
     } finally {
       setQuickSupplierSaving(false);
     }
@@ -588,8 +543,8 @@ export const PurchasesPage: React.FC = () => {
       setReceivingPO(null);
       setReceiveIdempotencyKey("");
       await loadData();
-    } catch (err: any) {
-      setReceiveError(err.message || "Failed to receive purchase items");
+    } catch (err: unknown) {
+      setReceiveError(getErrorMessage(err, "Failed to receive purchase items"));
     } finally {
       setReceiveSubmitting(false);
     }
@@ -1314,1181 +1269,96 @@ export const PurchasesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* PO Detail & Line Items Modal (Portalled) */}
-      {detailPO &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-2xl w-full p-5 sm:p-6 text-[#F8FAFC] space-y-5 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-sm font-mono font-bold text-[#F8FAFC]">
-                        {detailPO.po_number}
-                      </h2>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                          (STATUS_CONFIG[detailPO.status] || STATUS_CONFIG.ORDERED).badge
-                        }`}
-                      >
-                        {detailPO.status.replace("_", " ")}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Supplier: <strong className="text-[#F8FAFC]">{detailPO.supplier_name}</strong>{" "}
-                      • Ordered {detailPO.order_date}
-                      {detailPO.expected_delivery_date
-                        ? ` • ETA ${detailPO.expected_delivery_date}`
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDetailPO(null)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close PO details"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <PurchaseOrderDetailModal
+        detailPO={detailPO}
+        formatMoney={formatMoney}
+        onClose={() => setDetailPO(null)}
+        onSendWhatsApp={(po) => handleSendWhatsApp(po)}
+        onPrint={(po) => setPrintPO(po)}
+        onReceive={(po) => openReceiveModal(po)}
+      />
 
-              {detailPO.notes && (
-                <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-[#A1AEBB]">
-                  <span className="text-[10.5px] uppercase tracking-wider font-semibold text-[#7DD3FC] block mb-0.5">
-                    Procurement Notes
-                  </span>
-                  {detailPO.notes}
-                </div>
-              )}
+      <PurchaseTransmitModal
+        transmittedPO={transmittedPO}
+        supplierPhoneInput={supplierPhoneInput}
+        setSupplierPhoneInput={setSupplierPhoneInput}
+        supplierEmailInput={supplierEmailInput}
+        setSupplierEmailInput={setSupplierEmailInput}
+        copiedText={copiedText}
+        showTextPreview={showTextPreview}
+        setShowTextPreview={setShowTextPreview}
+        formatMoney={formatMoney}
+        getIndentMessage={getIndentMessage}
+        onSendWhatsApp={handleSendWhatsApp}
+        onSendEmail={handleSendEmail}
+        onCopyMessage={handleCopyMessage}
+        onOpenPrint={(po) => setPrintPO(po)}
+        onClose={() => setTransmittedPO(null)}
+      />
 
-              <div className="rounded-xl border border-white/[0.1] overflow-hidden bg-[#080B10]/45">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-white/[0.04] border-b border-white/[0.08] text-[10.5px] uppercase tracking-wider text-[#A1AEBB]">
-                    <tr>
-                      <th className="px-3.5 py-2.5">Item</th>
-                      <th className="px-3 py-2.5 text-right">Ordered</th>
-                      <th className="px-3 py-2.5 text-right">Received</th>
-                      <th className="px-3 py-2.5 text-right">Unit Cost</th>
-                      <th className="px-3.5 py-2.5 text-right">Line Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.06] tabular-nums">
-                    {detailPO.items.map((item) => {
-                      const fullyDone = item.quantity_received >= item.quantity_ordered;
-                      return (
-                        <tr key={item.id}>
-                          <td className="px-3.5 py-2.5">
-                            <div className="font-semibold text-[#F8FAFC]">
-                              {item.product_name || `Product #${item.product_id}`}
-                            </div>
-                            {item.tax_rate_percent > 0 && (
-                              <div className="text-[10px] text-[#A1AEBB]">
-                                GST {item.tax_rate_percent}%
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-right text-[#A1AEBB]">
-                            {item.quantity_ordered} {item.unit || ""}
-                          </td>
-                          <td
-                            className={`px-3 py-2.5 text-right font-mono font-semibold ${
-                              fullyDone ? "text-[#6EE7B7]" : "text-[#FBBF24]"
-                            }`}
-                          >
-                            {item.quantity_received} {item.unit || ""}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[#A1AEBB]">
-                            {formatMoney(item.unit_cost)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#F8FAFC]">
-                            {formatMoney(item.total_cost)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+      <PurchasePrintModal
+        printPO={printPO}
+        business={business}
+        suppliers={suppliers}
+        onSendWhatsApp={(po) => handleSendWhatsApp(po)}
+        onClose={() => setPrintPO(null)}
+      />
 
-              <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-1.5 text-xs tabular-nums">
-                <div className="flex justify-between text-[#A1AEBB]">
-                  <span>Subtotal</span>
-                  <span className="font-mono text-[#F8FAFC]">{formatMoney(detailPO.subtotal)}</span>
-                </div>
-                {detailPO.tax_amount > 0 && (
-                  <div className="flex justify-between text-[#A1AEBB]">
-                    <span>GST Tax</span>
-                    <span className="font-mono text-[#F8FAFC]">
-                      {formatMoney(detailPO.tax_amount)}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between font-bold text-sm pt-1.5 border-t border-white/[0.08]">
-                  <span className="text-[#F8FAFC]">Total PO Value</span>
-                  <span className="font-mono text-[#6EE7B7]">
-                    {formatMoney(detailPO.total_amount)}
-                  </span>
-                </div>
-              </div>
+      <PurchaseCreateModal
+        isOpen={isNewOrderModalOpen}
+        suppliers={suppliers}
+        products={products}
+        selectedSupplierId={selectedSupplierId}
+        orderDate={orderDate}
+        setOrderDate={setOrderDate}
+        expectedDeliveryDate={expectedDeliveryDate}
+        setExpectedDeliveryDate={setExpectedDeliveryDate}
+        orderItems={orderItems}
+        setOrderItems={setOrderItems}
+        poNotes={poNotes}
+        setPoNotes={setPoNotes}
+        draftTotals={draftTotals}
+        createSubmitting={createSubmitting}
+        createError={createError}
+        formatMoney={formatMoney}
+        onSelectSupplier={handleSelectSupplierInCreate}
+        onAddOrderItem={handleAddOrderItem}
+        onOpenQuickSupplier={() => {
+          setQuickSupplierError(null);
+          setIsQuickSupplierOpen(true);
+        }}
+        onSubmit={handleCreatePO}
+        onClose={() => setIsNewOrderModalOpen(false)}
+      />
 
-              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleSendWhatsApp(detailPO)}
-                  className="liquid-btn-secondary px-3.5 py-2 rounded-xl text-xs font-semibold text-[#6EE7B7] inline-flex items-center gap-1.5"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>WhatsApp Indent</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = detailPO;
-                    setDetailPO(null);
-                    setPrintPO(target);
-                  }}
-                  className="liquid-btn-secondary px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#7DD3FC]" />
-                  <span>Print Indent</span>
-                </button>
-                {detailPO.status !== "COMPLETED" && detailPO.status !== "CANCELLED" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = detailPO;
-                      setDetailPO(null);
-                      openReceiveModal(target);
-                    }}
-                    className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <PackageCheck className="w-4 h-4" />
-                    <span>Receive Stock</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <PurchaseReceiveModal
+        receivingPO={receivingPO}
+        receiveInputs={receiveInputs}
+        setReceiveInputs={setReceiveInputs}
+        receiveNotes={receiveNotes}
+        setReceiveNotes={setReceiveNotes}
+        receiveSubmitting={receiveSubmitting}
+        receiveError={receiveError}
+        onFillAllPending={fillAllPendingReceive}
+        onSubmit={handleReceiveSubmit}
+        onClose={() => setReceivingPO(null)}
+      />
 
-      {/* Post-Creation Supplier Transmission Modal (Portalled) */}
-      {transmittedPO &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-lg w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-[#6EE7B7]/15 border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <CheckCircle className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">Purchase Order Created</h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Order Ref:{" "}
-                      <span className="font-mono font-bold text-[#6EE7B7]">
-                        {transmittedPO.po_number}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTransmittedPO(null)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close transmission modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-[#5EEAD4]/[0.08] border border-[#5EEAD4]/25 flex justify-between items-center text-xs">
-                <div>
-                  <p className="text-[#F8FAFC] font-bold">{transmittedPO.supplier_name}</p>
-                  <p className="text-[11px] text-[#6EE7B7]">
-                    {transmittedPO.items.length} product line(s) ordered
-                  </p>
-                </div>
-                <div className="text-right tabular-nums">
-                  <p className="text-[10.5px] text-[#A1AEBB]">Order Value</p>
-                  <p className="text-base font-mono font-extrabold text-[#6EE7B7]">
-                    {formatMoney(transmittedPO.total_amount)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <p className="text-xs font-semibold text-[#A1AEBB]">
-                  Transmit order directly to distributor sales representative:
-                </p>
-
-                {/* Channel 1: WhatsApp */}
-                <div className="p-3.5 rounded-xl border border-[#5EEAD4]/30 bg-[#080B10]/55 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#F8FAFC]">
-                      <MessageCircle className="w-4 h-4 text-[#6EE7B7]" />
-                      <span>WhatsApp Direct Indent</span>
-                    </div>
-                    <span className="text-[9.5px] bg-[#6EE7B7]/15 text-[#6EE7B7] border border-[#6EE7B7]/35 px-2 py-0.5 rounded-md font-bold uppercase tracking-wider">
-                      Fastest
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10.5px] uppercase tracking-wider font-semibold text-[#A1AEBB] mb-1">
-                      Supplier / Rep Mobile Number
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="+91 98450 12345 (blank picks contact in WhatsApp)"
-                      value={supplierPhoneInput}
-                      onChange={(e) => setSupplierPhoneInput(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 font-mono focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSendWhatsApp(transmittedPO, supplierPhoneInput)}
-                    className="w-full py-2.5 px-3 liquid-btn-primary rounded-xl font-bold text-xs flex items-center justify-center gap-2"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Transmit Indent via WhatsApp</span>
-                  </button>
-                </div>
-
-                {/* Channel 2: Email */}
-                <div className="p-3.5 rounded-xl border border-white/[0.1] bg-[#080B10]/45 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#F8FAFC]">
-                    <Mail className="w-4 h-4 text-[#7DD3FC]" />
-                    <span>Email Purchase Order</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      placeholder="distributor.orders@agency.com"
-                      value={supplierEmailInput}
-                      onChange={(e) => setSupplierEmailInput(e.target.value)}
-                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleSendEmail(transmittedPO, supplierEmailInput)}
-                      className="liquid-btn-secondary px-3.5 py-2 text-xs font-bold rounded-xl text-[#7DD3FC] flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Channel 3: Print & Copy */}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrintPO(transmittedPO);
-                      setTransmittedPO(null);
-                    }}
-                    className="flex-1 py-2 px-3 liquid-btn-secondary rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-[#7DD3FC]" />
-                    <span>Print Formal Indent</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleCopyMessage(transmittedPO)}
-                    className="px-3.5 py-2 liquid-btn-secondary rounded-xl text-xs font-semibold flex items-center gap-1.5"
-                  >
-                    {copiedText ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-[#6EE7B7]" />
-                        <span className="text-[#6EE7B7]">Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-[#A1AEBB]" />
-                        <span>Copy Text</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowTextPreview(!showTextPreview)}
-                    className="text-[11px] text-[#7DD3FC] hover:underline"
-                  >
-                    {showTextPreview ? "Hide Message Preview" : "Show Formatted Indent Preview"}
-                  </button>
-
-                  {showTextPreview && (
-                    <pre className="mt-2 p-3 rounded-xl bg-[#080B10] text-[#F8FAFC]/90 text-[10.5px] whitespace-pre-wrap font-mono max-h-44 overflow-y-auto border border-white/[0.12]">
-                      {getIndentMessage(transmittedPO)}
-                    </pre>
-                  )}
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-white/[0.08] flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setTransmittedPO(null)}
-                  className="liquid-btn-secondary px-5 py-2 rounded-xl text-xs font-semibold"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Formal Printable Purchase Order Sheet Modal (Portalled) */}
-      {printPO &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/85 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-3xl w-full max-h-[92vh] rounded-t-[28px] sm:rounded-2xl flex flex-col overflow-hidden">
-              {/* Modal action bar (hidden during print) */}
-              <div className="no-print px-5 py-3.5 border-b border-white/[0.1] flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <FileText className="w-4 h-4 text-[#6EE7B7]" />
-                  <span className="font-mono font-bold text-xs text-[#F8FAFC] uppercase tracking-wider">
-                    Purchase Order Indent: {printPO.po_number}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="liquid-btn-primary px-3.5 py-1.5 text-xs font-bold rounded-xl flex items-center gap-1.5"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Print Document</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSendWhatsApp(printPO)}
-                    className="liquid-btn-secondary px-3 py-1.5 text-xs font-semibold rounded-xl text-[#6EE7B7] flex items-center gap-1.5"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintPO(null)}
-                    className="p-1.5 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                    aria-label="Close PO print preview"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Printable Letterhead (explicit hex styling avoids dark-mode CSS overrides) */}
-              <div className="overflow-y-auto p-4 sm:p-5 bg-[#080B10]/40">
-                <div
-                  id="printable-purchase-order"
-                  className="p-7 sm:p-8 text-[#0F172A] bg-[#FFFFFF] rounded-xl shadow-xl space-y-6"
-                >
-                  {/* Header */}
-                  <div className="flex justify-between items-start border-b-2 border-[#0F172A] pb-4">
-                    <div>
-                      <h1 className="text-xl font-black text-[#0F172A] tracking-tight">
-                        {business?.name || "SmartStock Retail Store"}
-                      </h1>
-                      <p className="text-xs text-[#475569] mt-1">
-                        {business?.address_line ? `${business.address_line}, ` : ""}
-                        {business?.city || "Haveri"}, {business?.district || "Haveri"},{" "}
-                        {business?.state || "Karnataka"} - {business?.pincode || "581110"}
-                      </p>
-                      <p className="text-xs text-[#475569]">
-                        Phone:{" "}
-                        <span className="font-semibold">
-                          {business?.phone || "+91 98450 XXXXX"}
-                        </span>
-                        {business?.gstin && (
-                          <span>
-                            {" "}
-                            • GSTIN:{" "}
-                            <span className="font-mono font-semibold">{business.gstin}</span>
-                          </span>
-                        )}
-                      </p>
-                    </div>
-
-                    <div className="text-right">
-                      <div className="inline-block bg-[#0F172A] text-[#FFFFFF] font-black px-3 py-1 rounded text-xs tracking-wider uppercase mb-1">
-                        Purchase Order
-                      </div>
-                      <p className="text-xs font-mono font-bold text-[#1E293B]">
-                        PO #: {printPO.po_number}
-                      </p>
-                      <p className="text-xs text-[#475569]">
-                        Date: {printPO.order_date || toLocalISODate(new Date())}
-                      </p>
-                      <p className="text-xs text-[#475569]">
-                        Status: <span className="font-bold">{printPO.status}</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Vendor & Delivery Info */}
-                  <div className="grid grid-cols-2 gap-6 p-3.5 bg-[#F8FAFC] rounded-lg border border-[#CBD5E1] text-xs">
-                    <div>
-                      <p className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider mb-1">
-                        Supplier / Vendor Details
-                      </p>
-                      <p className="font-bold text-sm text-[#0F172A]">{printPO.supplier_name}</p>
-                      {(() => {
-                        const sup = suppliers.find((s) => s.id === printPO.supplier_id);
-                        return (
-                          <>
-                            {(printPO.supplier_phone || sup?.phone) && (
-                              <p className="text-[#475569] mt-0.5">
-                                Phone: {printPO.supplier_phone || sup?.phone}
-                              </p>
-                            )}
-                            {(printPO.supplier_email || sup?.email) && (
-                              <p className="text-[#475569]">
-                                Email: {printPO.supplier_email || sup?.email}
-                              </p>
-                            )}
-                            {sup?.gstin && (
-                              <p className="text-[#475569] font-mono">GSTIN: {sup.gstin}</p>
-                            )}
-                            {sup?.address && <p className="text-[#475569]">{sup.address}</p>}
-                          </>
-                        );
-                      })()}
-                    </div>
-
-                    <div>
-                      <p className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider mb-1">
-                        Delivery Destination / Ship To
-                      </p>
-                      <p className="font-bold text-sm text-[#0F172A]">
-                        {business?.name || "SmartStock Retail Store"}
-                      </p>
-                      <p className="text-[#475569] mt-0.5">
-                        {business?.address_line ? `${business.address_line}, ` : ""}
-                        {business?.city || "Haveri"} - {business?.pincode || "581110"}
-                      </p>
-                      <p className="text-[#475569]">
-                        Contact: {business?.phone || "+91 98450 XXXXX"}
-                      </p>
-                      <p className="text-[#475569]">
-                        Expected Delivery:{" "}
-                        <span className="font-semibold">
-                          {printPO.expected_delivery_date || "Standard Lead Time"}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Line Items */}
-                  <div className="border border-[#CBD5E1] rounded-lg overflow-hidden">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-[#F1F5F9] text-[#334155] font-bold border-b border-[#CBD5E1]">
-                        <tr>
-                          <th className="p-2.5 text-center w-10">#</th>
-                          <th className="p-2.5">Item Description</th>
-                          <th className="p-2.5 text-right w-20">Qty</th>
-                          <th className="p-2.5 text-right w-24">Rate</th>
-                          <th className="p-2.5 text-right w-16">GST</th>
-                          <th className="p-2.5 text-right w-28">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2E8F0]">
-                        {printPO.items.map((item, idx) => (
-                          <tr key={item.id || idx}>
-                            <td className="p-2.5 text-center text-[#64748B]">{idx + 1}</td>
-                            <td className="p-2.5 font-medium">
-                              <span className="font-bold text-[#0F172A]">{item.product_name}</span>
-                              {item.unit && (
-                                <span className="text-[#64748B] ml-1">({item.unit})</span>
-                              )}
-                            </td>
-                            <td className="p-2.5 text-right font-bold">{item.quantity_ordered}</td>
-                            <td className="p-2.5 text-right font-mono">
-                              ₹{item.unit_cost.toFixed(2)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-[#64748B]">
-                              {item.tax_rate_percent || 0}%
-                            </td>
-                            <td className="p-2.5 text-right font-mono font-bold">
-                              ₹{item.total_cost.toFixed(2)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] text-xs font-bold">
-                        {printPO.tax_amount > 0 && (
-                          <tr className="border-b border-[#E2E8F0] font-normal text-[#475569]">
-                            <td colSpan={4} className="p-2 text-right">
-                              Subtotal: ₹{printPO.subtotal.toFixed(2)}
-                            </td>
-                            <td className="p-2 text-right">Tax:</td>
-                            <td className="p-2 text-right font-mono">
-                              ₹{printPO.tax_amount.toFixed(2)}
-                            </td>
-                          </tr>
-                        )}
-                        <tr>
-                          <td colSpan={2} className="p-2.5 text-right text-[#475569]">
-                            Items: {printPO.items.length}
-                          </td>
-                          <td className="p-2.5 text-right">
-                            {printPO.items.reduce((sum, item) => sum + item.quantity_ordered, 0)}
-                          </td>
-                          <td colSpan={2} className="p-2.5 text-right text-[#475569]">
-                            Total PO Value:
-                          </td>
-                          <td className="p-2.5 text-right font-mono text-sm text-[#065F46]">
-                            ₹{printPO.total_amount.toFixed(2)}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-
-                  {/* Instructions & Signature */}
-                  <div className="grid grid-cols-2 gap-6 pt-3 items-end">
-                    <div className="text-xs text-[#475569] space-y-1">
-                      <p className="font-bold text-[#1E293B]">Terms &amp; Delivery Instructions:</p>
-                      <ul className="list-disc list-inside space-y-0.5 text-[11px]">
-                        <li>Please deliver goods in sound sealed packaging.</li>
-                        <li>Mention batch numbers &amp; expiry dates on Delivery Challan.</li>
-                        <li>
-                          Quote PO Number{" "}
-                          <span className="font-mono font-bold text-[#0F172A]">
-                            {printPO.po_number}
-                          </span>{" "}
-                          on all invoices.
-                        </li>
-                      </ul>
-                    </div>
-
-                    <div className="text-right space-y-8">
-                      <p className="text-xs font-bold text-[#0F172A]">
-                        For {business?.name || "SmartStock Retail Store"}
-                      </p>
-                      <div className="border-t border-[#94A3B8] inline-block pt-1 min-w-[180px] text-center">
-                        <p className="text-[11px] text-[#475569] font-semibold">
-                          Authorized Signatory
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* New Purchase Order Modal (Portalled) */}
-      {isNewOrderModalOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-2xl w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#5EEAD4]/40 text-[#6EE7B7] flex items-center justify-center shrink-0">
-                    <Truck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">Create Purchase Order</h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Select supplier, add line items &amp; GST rates, then transmit via WhatsApp.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsNewOrderModalOpen(false)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close create PO modal"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {createError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/15 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{createError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleCreatePO} className="space-y-4 text-xs">
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
-                      Select Supplier *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuickSupplierError(null);
-                        setIsQuickSupplierOpen(true);
-                      }}
-                      className="text-[11px] text-[#6EE7B7] hover:underline flex items-center gap-1 font-semibold"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Quick Add Supplier</span>
-                    </button>
-                  </div>
-
-                  {suppliers.length === 0 ? (
-                    <div className="p-3 bg-[#FBBF24]/12 border border-[#FBBF24]/35 rounded-xl text-[#FBBF24] text-xs flex items-center justify-between">
-                      <span>No wholesale suppliers registered yet.</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickSupplierError(null);
-                          setIsQuickSupplierOpen(true);
-                        }}
-                        className="liquid-btn-primary px-3 py-1.5 rounded-lg text-[11px] font-bold"
-                      >
-                        + Add Supplier Now
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      required
-                      value={selectedSupplierId || ""}
-                      onChange={(e) => handleSelectSupplierInCreate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4]"
-                    >
-                      <option value="" className="bg-[#111722] text-[#F8FAFC]">
-                        -- Choose Supplier --
-                      </option>
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id} className="bg-[#111722] text-[#F8FAFC]">
-                          {s.name} {s.phone ? `(${s.phone})` : ""} · Lead {s.lead_time_days}d · Net{" "}
-                          {s.payment_terms_days}d
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                      Order Date
-                    </label>
-                    <input
-                      type="date"
-                      value={orderDate}
-                      onChange={(e) => setOrderDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] tabular-nums [color-scheme:dark] focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                      Expected Delivery (ETA)
-                    </label>
-                    <input
-                      type="date"
-                      value={expectedDeliveryDate}
-                      onChange={(e) => setExpectedDeliveryDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] tabular-nums [color-scheme:dark] focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                {/* Items List */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB]">
-                      Order Line Items ({orderItems.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleAddOrderItem}
-                      className="text-[#6EE7B7] font-semibold hover:underline flex items-center gap-1 text-xs"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Item</span>
-                    </button>
-                  </div>
-
-                  {products.length === 0 ? (
-                    <div className="p-3 rounded-xl border border-dashed border-white/[0.15] text-center text-[#A1AEBB]">
-                      Add products in Products &amp; Categories before raising a PO.
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <div className="hidden sm:grid sm:grid-cols-[1fr_76px_92px_68px_28px] gap-2 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#A1AEBB]/80">
-                        <span>Product</span>
-                        <span className="text-right">Qty</span>
-                        <span className="text-right">Cost ₹</span>
-                        <span className="text-right">GST</span>
-                        <span />
-                      </div>
-                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                        {orderItems.map((item, idx) => {
-                          const lineVal =
-                            (Number(item.quantity) || 0) *
-                            (Number(item.cost) || 0) *
-                            (1 + (Number(item.tax_rate_percent) || 0) / 100);
-                          return (
-                            <div
-                              key={idx}
-                              className="grid grid-cols-12 sm:grid-cols-[1fr_76px_92px_68px_28px] items-center gap-2 p-2.5 rounded-xl bg-[#080B10]/60 border border-white/[0.1]"
-                            >
-                              <div className="col-span-12 sm:col-span-1 min-w-0">
-                                <select
-                                  value={item.product_id}
-                                  onChange={(e) => {
-                                    const pid = Number(e.target.value);
-                                    const prod = products.find((p) => p.id === pid);
-                                    const updated = [...orderItems];
-                                    updated[idx].product_id = pid;
-                                    if (prod) {
-                                      updated[idx].cost = prod.purchase_cost;
-                                      updated[idx].tax_rate_percent = prod.tax_rate_percent || 0;
-                                    }
-                                    setOrderItems(updated);
-                                  }}
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-white/[0.12] bg-[#111722] text-[#F8FAFC] text-xs focus:outline-none focus:border-[#5EEAD4]"
-                                >
-                                  {products.map((p) => (
-                                    <option key={p.id} value={p.id} className="bg-[#111722] text-[#F8FAFC]">
-                                      {p.name} ({p.unit})
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="col-span-4 sm:col-span-1">
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  min="0.1"
-                                  title="Order quantity"
-                                  aria-label="Order quantity"
-                                  value={item.quantity}
-                                  onChange={(e) => {
-                                    const updated = [...orderItems];
-                                    updated[idx].quantity = Number(e.target.value);
-                                    setOrderItems(updated);
-                                  }}
-                                  className="w-full px-2 py-1.5 rounded-lg border border-white/[0.12] bg-[#080B10]/90 text-[#F8FAFC] text-right font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                                />
-                              </div>
-
-                              <div className="col-span-4 sm:col-span-1">
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  title="Unit cost ₹"
-                                  aria-label="Unit cost"
-                                  value={item.cost}
-                                  onChange={(e) => {
-                                    const updated = [...orderItems];
-                                    updated[idx].cost = Number(e.target.value);
-                                    setOrderItems(updated);
-                                  }}
-                                  className="w-full px-2 py-1.5 rounded-lg border border-white/[0.12] bg-[#080B10]/90 text-[#F8FAFC] text-right font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                                />
-                              </div>
-
-                              <div className="col-span-3 sm:col-span-1">
-                                <select
-                                  value={item.tax_rate_percent}
-                                  title="GST rate %"
-                                  aria-label="GST rate"
-                                  onChange={(e) => {
-                                    const updated = [...orderItems];
-                                    updated[idx].tax_rate_percent = Number(e.target.value);
-                                    setOrderItems(updated);
-                                  }}
-                                  className="w-full px-1.5 py-1.5 rounded-lg border border-white/[0.12] bg-[#111722] text-[#F8FAFC] text-right font-mono focus:outline-none focus:border-[#5EEAD4]"
-                                >
-                                  {[0, 5, 12, 18, 28].map((r) => (
-                                    <option key={r} value={r} className="bg-[#111722] text-[#F8FAFC]">
-                                      {r}%
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="col-span-1 flex items-center justify-end">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setOrderItems(orderItems.filter((_, i) => i !== idx))
-                                  }
-                                  title="Remove item"
-                                  className="p-1 text-[#A1AEBB] hover:text-[#FB7185] transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-
-                              <div className="col-span-12 sm:col-span-full flex justify-between text-[10px] text-[#A1AEBB] px-0.5 tabular-nums">
-                                <span>Qty × Unit ₹ × (1 + GST%)</span>
-                                <span className="font-mono text-[#7DD3FC]">
-                                  Line: {formatMoney(lineVal)}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                    Order Notes / Delivery Instructions (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Morning delivery before 10 AM, fresh batch preferred"
-                    value={poNotes}
-                    onChange={(e) => setPoNotes(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                {orderItems.length > 0 && (
-                  <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] space-y-1 text-xs tabular-nums">
-                    <div className="flex justify-between text-[#A1AEBB]">
-                      <span>Subtotal ({orderItems.length} lines)</span>
-                      <span className="font-mono text-[#F8FAFC]">
-                        {formatMoney(draftTotals.subtotal)}
-                      </span>
-                    </div>
-                    {draftTotals.tax > 0 && (
-                      <div className="flex justify-between text-[#A1AEBB]">
-                        <span>Estimated GST</span>
-                        <span className="font-mono text-[#F8FAFC]">
-                          {formatMoney(draftTotals.tax)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center pt-1.5 border-t border-white/[0.08] font-bold">
-                      <span className="text-[#F8FAFC]">Total Order Value</span>
-                      <span className="font-mono text-sm text-[#6EE7B7]">
-                        {formatMoney(draftTotals.grandTotal)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-3 flex justify-end gap-2.5 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setIsNewOrderModalOpen(false)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={createSubmitting || suppliers.length === 0 || orderItems.length === 0}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {createSubmitting ? "Creating..." : "Create & Transmit Order"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Receive Partial / Full Delivery Modal (Portalled) */}
-      {receivingPO &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#080B10]/80 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-2xl w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#080B10] border border-[#7DD3FC]/40 text-[#7DD3FC] flex items-center justify-center shrink-0">
-                    <PackageCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">
-                      Receive Goods (GRN): {receivingPO.po_number}
-                    </h3>
-                    <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Supplier: <strong className="text-[#F8FAFC]">{receivingPO.supplier_name}</strong>
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={fillAllPendingReceive}
-                    className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-[#6EE7B7]/12 text-[#6EE7B7] border border-[#6EE7B7]/30 hover:bg-[#6EE7B7]/20"
-                  >
-                    Fill All Pending
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReceivingPO(null)}
-                    className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                    aria-label="Close receive PO modal"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {receiveError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/15 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{receiveError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleReceiveSubmit} className="space-y-4 text-xs">
-                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-                  {receivingPO.items.map((item) => {
-                    const pending = Math.max(
-                      0,
-                      Number((item.quantity_ordered - item.quantity_received).toFixed(4))
-                    );
-                    const isItemComplete = pending <= 0;
-                    return (
-                      <div
-                        key={item.id}
-                        className="p-3.5 rounded-xl border border-white/[0.1] bg-[#080B10]/55 space-y-2.5"
-                      >
-                        <div className="flex flex-wrap justify-between items-center gap-2">
-                          <span className="font-bold text-[#F8FAFC]">{item.product_name}</span>
-                          <span className="text-[11px] text-[#A1AEBB] font-mono tabular-nums">
-                            Ord: {item.quantity_ordered} • Rec: {item.quantity_received} •{" "}
-                            <strong className={isItemComplete ? "text-[#6EE7B7]" : "text-[#FBBF24]"}>
-                              {isItemComplete ? "Fulfilled (0 pending)" : `Pending: ${pending}`}
-                            </strong>
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                          <div>
-                            <label className="block text-[10px] uppercase tracking-wider text-[#A1AEBB] mb-1">
-                              Receive Qty Now
-                            </label>
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              max={pending}
-                              disabled={isItemComplete}
-                              value={receiveInputs[item.id]?.qty ?? 0}
-                              onChange={(e) => {
-                                const parsed = e.target.value === "" ? 0 : Number(e.target.value);
-                                setReceiveInputs({
-                                  ...receiveInputs,
-                                  [item.id]: {
-                                    ...receiveInputs[item.id],
-                                    qty: Number.isFinite(parsed) ? parsed : 0,
-                                  },
-                                });
-                              }}
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-white/[0.14] bg-[#080B10]/90 text-[#F8FAFC] text-right font-mono font-bold tabular-nums focus:outline-none focus:border-[#5EEAD4] disabled:opacity-50"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] uppercase tracking-wider text-[#A1AEBB] mb-1">
-                              Batch / Lot No.
-                            </label>
-                            <input
-                              type="text"
-                              placeholder="Optional batch #"
-                              value={receiveInputs[item.id]?.batch || ""}
-                              onChange={(e) => {
-                                setReceiveInputs({
-                                  ...receiveInputs,
-                                  [item.id]: {
-                                    ...receiveInputs[item.id],
-                                    batch: e.target.value,
-                                  },
-                                });
-                              }}
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-white/[0.14] bg-[#080B10]/90 text-[#F8FAFC] placeholder-[#A1AEBB]/50 font-mono focus:outline-none focus:border-[#5EEAD4]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] uppercase tracking-wider text-[#A1AEBB] mb-1">
-                              Expiry Date
-                            </label>
-                            <input
-                              type="date"
-                              value={receiveInputs[item.id]?.expiry || ""}
-                              onChange={(e) => {
-                                setReceiveInputs({
-                                  ...receiveInputs,
-                                  [item.id]: {
-                                    ...receiveInputs[item.id],
-                                    expiry: e.target.value,
-                                  },
-                                });
-                              }}
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-white/[0.14] bg-[#080B10]/90 text-[#F8FAFC] tabular-nums [color-scheme:dark] focus:outline-none focus:border-[#5EEAD4]"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                    Receiving Receipt Notes / Challan Reference
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Delivery challan #9983, verified sealed packaging"
-                    value={receiveNotes}
-                    onChange={(e) => setReceiveNotes(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="pt-3 flex justify-end gap-2.5 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setReceivingPO(null)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={receiveSubmitting}
-                    className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {receiveSubmitting ? "Posting GRN..." : "Confirm & Update Stock"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Quick Add Supplier Modal (Portalled) */}
-      {isQuickSupplierOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#080B10]/85 backdrop-blur-md p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 overflow-y-auto">
-            <div className="liquid-modal max-w-sm w-full p-5 sm:p-6 text-[#F8FAFC] space-y-4 rounded-t-[28px] sm:rounded-2xl max-h-[90vh] overflow-y-auto">
-              <div className="flex items-start justify-between pb-3 border-b border-white/[0.08]">
-                <div>
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">Quick Add Supplier</h3>
-                  <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                    Register vendor to assign immediately to this PO.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsQuickSupplierOpen(false)}
-                  className="p-1 text-[#A1AEBB] hover:text-[#F8FAFC] rounded-lg"
-                  aria-label="Close quick add supplier"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {quickSupplierError && (
-                <div className="p-2.5 rounded-xl bg-[#FB7185]/15 border border-[#FB7185]/35 text-[#FB7185] text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{quickSupplierError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleQuickAddSupplier} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                    Supplier / Firm Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Haveri FMCG Distributors"
-                    value={quickSupplierName}
-                    onChange={(e) => setQuickSupplierName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                      Phone (WhatsApp)
-                    </label>
-                    <input
-                      type="tel"
-                      placeholder="9845012345"
-                      value={quickSupplierPhone}
-                      onChange={(e) => setQuickSupplierPhone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 font-mono focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                      Lead Time (Days)
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={quickSupplierLeadTime}
-                      onChange={(e) => setQuickSupplierLeadTime(parseInt(e.target.value) || 3)}
-                      className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] font-mono tabular-nums focus:outline-none focus:border-[#5EEAD4]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#A1AEBB] mb-1">
-                    GSTIN (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="29AAAAA0000A1Z5"
-                    value={quickSupplierGstin}
-                    onChange={(e) => setQuickSupplierGstin(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl border border-white/[0.14] bg-[#080B10]/85 text-[#F8FAFC] placeholder-[#A1AEBB]/50 font-mono uppercase focus:outline-none focus:border-[#5EEAD4]"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setIsQuickSupplierOpen(false)}
-                    className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={quickSupplierSaving || !quickSupplierName.trim()}
-                    className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
-                  >
-                    {quickSupplierSaving ? "Saving..." : "Save & Select"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
+      <QuickSupplierModal
+        isOpen={isQuickSupplierOpen}
+        name={quickSupplierName}
+        setName={setQuickSupplierName}
+        phone={quickSupplierPhone}
+        setPhone={setQuickSupplierPhone}
+        gstin={quickSupplierGstin}
+        setGstin={setQuickSupplierGstin}
+        leadTime={quickSupplierLeadTime}
+        setLeadTime={setQuickSupplierLeadTime}
+        saving={quickSupplierSaving}
+        error={quickSupplierError}
+        onSubmit={handleQuickAddSupplier}
+        onClose={() => setIsQuickSupplierOpen(false)}
+      />
     </div>
   );
 };

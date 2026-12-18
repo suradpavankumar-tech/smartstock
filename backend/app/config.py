@@ -83,7 +83,7 @@ def resolve_jwt_algorithm() -> str:
 
 
 def resolve_access_token_expire_minutes() -> int:
-    raw = (os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or "1440").strip()
+    raw = (os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or "30").strip()
     try:
         minutes = int(raw)
     except ValueError as exc:
@@ -91,6 +91,17 @@ def resolve_access_token_expire_minutes() -> int:
     if minutes <= 0 or minutes > 10080:
         raise RuntimeError("Invalid ACCESS_TOKEN_EXPIRE_MINUTES: must be between 1 and 10080 minutes.")
     return minutes
+
+
+def resolve_refresh_token_expire_days() -> int:
+    raw = (os.getenv("REFRESH_TOKEN_EXPIRE_DAYS") or "7").strip()
+    try:
+        days = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("Invalid REFRESH_TOKEN_EXPIRE_DAYS: must be a positive integer.") from exc
+    if days <= 0 or days > 90:
+        raise RuntimeError("Invalid REFRESH_TOKEN_EXPIRE_DAYS: must be between 1 and 90 days.")
+    return days
 
 
 def _parse_cors_origins(raw: str) -> List[str]:
@@ -188,6 +199,8 @@ class Settings:
     SECRET_KEY: str = resolve_secret_key()
     ALGORITHM: str = resolve_jwt_algorithm()
     ACCESS_TOKEN_EXPIRE_MINUTES: int = resolve_access_token_expire_minutes()
+    REFRESH_TOKEN_EXPIRE_DAYS: int = resolve_refresh_token_expire_days()
+    REFRESH_COOKIE_NAME: str = "smartstock_refresh_token"
 
     # Database
     DATABASE_URL: str = _resolve_database_url()

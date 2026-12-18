@@ -19,6 +19,8 @@ class InvoiceCreate(BaseModel):
     customer_phone: Optional[str] = None
     payment_method: PaymentMethodEnum = PaymentMethodEnum.CASH
     discount_amount: float = Field(0.0, ge=0, allow_inf_nan=False)
+    promo_code: Optional[str] = Field(None, max_length=50)
+    redeem_loyalty_points: float = Field(0.0, ge=0, allow_inf_nan=False)
     paid_amount: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     notes: Optional[str] = None
     idempotency_key: Optional[str] = None
@@ -60,6 +62,11 @@ class InvoiceOut(BaseModel):
     total_cost: float
     paid_amount: Optional[float] = 0.0
     credit_amount: Optional[float] = 0.0
+    promo_code: Optional[str] = None
+    promo_discount_amount: float = 0.0
+    loyalty_points_earned: float = 0.0
+    loyalty_points_redeemed: float = 0.0
+    loyalty_discount_amount: float = 0.0
     
     payment_method: PaymentMethodEnum
     payment_status: str

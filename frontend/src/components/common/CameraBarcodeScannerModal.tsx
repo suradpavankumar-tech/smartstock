@@ -28,12 +28,14 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
     timestamp: number;
   } | null>(null);
   const [manualCode, setManualCode] = useState<string>("");
-  const scanIntervalRef = useRef<any>(null);
+  const scanIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Play pleasant scanner beep sound using Web Audio API
   const playBeep = () => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -126,11 +128,11 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
           videoRef.current.srcObject = s;
           videoRef.current.play().catch(() => {});
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (!isMounted) return;
         console.warn("Camera start failed, falling back to manual barcode input:", err);
         setCameraError(
-          err.name === "NotAllowedError"
+          err instanceof Error && err.name === "NotAllowedError"
             ? "Camera permission was denied. Please allow camera access or use the manual test scanner below."
             : "Could not open camera stream. You can test barcode scanning using the input below."
         );
@@ -155,7 +157,13 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
     if (!videoRef.current || cameraError) return;
 
     // Check if BarcodeDetector is supported in browser
-    const BarcodeDetectorClass = (window as any).BarcodeDetector;
+    const BarcodeDetectorClass = (
+      window as Window & {
+        BarcodeDetector?: new (opts?: { formats: string[] }) => {
+          detect: (target: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+        };
+      }
+    ).BarcodeDetector;
 
     if (BarcodeDetectorClass) {
       const barcodeDetector = new BarcodeDetectorClass({

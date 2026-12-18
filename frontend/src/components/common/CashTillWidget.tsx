@@ -27,7 +27,7 @@ export const CashTillWidget: React.FC<CashTillWidgetProps> = ({
       setShift(current);
       onShiftChange?.(current);
       setError("");
-    } catch (err: any) {
+    } catch (_err: unknown) {
       setError(t("cashShiftLoadFailed"));
     }
   }, [t, onShiftChange]);
@@ -50,7 +50,7 @@ export const CashTillWidget: React.FC<CashTillWidgetProps> = ({
       onShiftChange?.(opened);
       setOpeningFloat("");
       setMessage(t("shiftOpened"));
-    } catch (err: any) {
+    } catch (_err: unknown) {
       setError(t("cashShiftOpenFailed"));
     } finally {
       setBusy(false);
@@ -69,7 +69,7 @@ export const CashTillWidget: React.FC<CashTillWidgetProps> = ({
       onShiftChange?.(null);
       setCountedCash("");
       setMessage(`${t("shiftClosed")} ${t("cashVariance")}: ₹${(closed.variance || 0).toFixed(2)}`);
-    } catch (err: any) {
+    } catch (_err: unknown) {
       setError(t("cashShiftCloseFailed"));
     } finally {
       setBusy(false);

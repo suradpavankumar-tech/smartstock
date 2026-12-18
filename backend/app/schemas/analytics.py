@@ -114,3 +114,41 @@ class Gstr1ReportOut(BaseModel):
     b2b: List[Gstr1B2bItem]
     b2cs: List[Gstr1B2csItem]
     hsn_summary: List[Gstr1HsnItem]
+
+
+class Gstr3bOutwardSupplyRow(BaseModel):
+    section: str
+    taxable_value: float
+    cgst_amount: float
+    sgst_amount: float
+    igst_amount: float
+    total_tax: float
+    invoice_count: int
+
+
+class Gstr3bItcSummary(BaseModel):
+    eligible_purchase_value: float
+    cgst_itc: float
+    sgst_itc: float
+    igst_itc: float
+    total_itc: float
+    purchase_receipts_count: int
+
+
+class Gstr3bReportOut(BaseModel):
+    month: str
+    start_date: str
+    end_date: str
+    table_3_1_outward: List[Gstr3bOutwardSupplyRow]
+    outward_taxable_value: float
+    outward_cgst: float
+    outward_sgst: float
+    outward_igst: float
+    total_outward_tax: float
+    table_4_itc: Gstr3bItcSummary
+    net_cgst_payable: float
+    net_sgst_payable: float
+    net_igst_payable: float
+    net_cash_tax_payable: float
+    itc_carry_forward: float
+    notes: Optional[str] = None

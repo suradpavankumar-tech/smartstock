@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   AIApproval,
+  AIApprovalPreviewItem,
   AIChartSpec,
   AIDataType,
   AIEvidenceItem,
@@ -24,6 +25,7 @@ import {
   AITableSpec,
   AIToolTrace,
 } from "../../types";
+import { getErrorMessage } from "../../utils/errors";
 
 const CHART_PALETTE = ["#5EEAD4", "#7DD3FC", "#A78BFA", "#FBBF24", "#FB7185", "#6EE7B7"];
 
@@ -660,8 +662,8 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
       } else {
         await onReject(approval.id, note.trim() || undefined);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to process approval action.");
+    } catch (err: unknown) {
+      setErrorMsg(getErrorMessage(err, "Failed to process approval action."));
     } finally {
       setBusy(null);
     }
@@ -757,7 +759,7 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
               )}
             </div>
             <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-              {preview.items.slice(0, 6).map((item: any, idx: number) => (
+              {preview.items.slice(0, 6).map((item: AIApprovalPreviewItem, idx: number) => (
                 <div key={idx} className="py-1 flex items-center justify-between gap-2">
                   <span className="text-[#E2E8F0] truncate">
                     {item.product_name || `Product #${item.product_id}`}

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -12,8 +13,9 @@ from app.models.customer import Customer, CustomerPayment, CustomerPaymentAlloca
 from app.models.invoice import Invoice, InvoiceStatusEnum, PaymentMethodEnum
 from app.schemas.customer import CustomerPaymentAllocationOut, CustomerPaymentOut, KhataPayment
 from app.services.inventory_service import sqlite_write_guard
+from app.utils.money import ZERO_MONEY, as_float, money, to_decimal
 
-_ROUND_EPS = 0.001
+_ROUND_EPS = Decimal("0.001")
 _ALLOWED_KHATA_METHODS = {
     "CASH",
     "UPI",
@@ -30,11 +32,11 @@ def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _paise(value: float) -> float:
-    return round(float(value or 0.0), 2)
+def _paise(value: Any) -> Decimal:
+    return money(value)
 
 
-def _validate_positive_finite(value: Any, field_name: str) -> float:
+def _validate_positive_finite(value: Any, field_name: str) -> Decimal:
     if isinstance(value, bool) or value is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -47,7 +49,7 @@ def _validate_positive_finite(value: Any, field_name: str) -> float:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{field_name} must be a valid positive number",
         )
-    if not math.isfinite(parsed) or _paise(parsed) <= 0:
+    if not math.isfinite(parsed) or _paise(parsed) <= ZERO_MONEY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{field_name} must be greater than zero",
@@ -70,10 +72,10 @@ def _normalize_payment_method(raw_method: Optional[str]) -> str:
     return method
 
 
-def _invoice_open_due(inv: Invoice) -> float:
+def _invoice_open_due(inv: Invoice) -> Decimal:
     """Compute canonical remaining Khata balance due on a completed invoice."""
     if inv.status != InvoiceStatusEnum.COMPLETED:
-        return 0.0
+        return ZERO_MONEY
     if inv.credit_amount is not None:
         amt = _paise(inv.credit_amount)
         if amt > _ROUND_EPS:
@@ -82,24 +84,29 @@ def _invoice_open_due(inv: Invoice) -> float:
         if (
             inv.payment_method == PaymentMethodEnum.CREDIT
             and inv.payment_status in ("DUE", "PARTIAL")
-            and _paise(inv.paid_amount or 0.0) <= _ROUND_EPS
+            and _paise(inv.paid_amount) <= _ROUND_EPS
         ):
-            return max(0.0, _paise(inv.total_amount))
-        return 0.0
+            return max(ZERO_MONEY, _paise(inv.total_amount))
+        return ZERO_MONEY
     if inv.payment_method == PaymentMethodEnum.CREDIT and inv.payment_status in ("DUE", "PARTIAL"):
-        return max(0.0, _paise(float(inv.total_amount or 0.0) - float(inv.paid_amount or 0.0)))
-    return 0.0
+        return max(ZERO_MONEY, _paise(to_decimal(inv.total_amount) - to_decimal(inv.paid_amount)))
+    return ZERO_MONEY
 
 
 def _refresh_invoice_payment_status(inv: Invoice) -> None:
-    inv.credit_amount = max(0.0, _paise(inv.credit_amount or 0.0))
-    inv.paid_amount = max(0.0, _paise(inv.paid_amount or 0.0))
-    if inv.credit_amount <= _ROUND_EPS:
-        inv.credit_amount = 0.0
+    credit_dec = max(ZERO_MONEY, _paise(inv.credit_amount))
+    paid_dec = max(ZERO_MONEY, _paise(inv.paid_amount))
+    if credit_dec <= _ROUND_EPS:
+        inv.credit_amount = ZERO_MONEY
+        inv.paid_amount = paid_dec
         inv.payment_status = "PAID"
-    elif inv.paid_amount > _ROUND_EPS:
+    elif paid_dec > _ROUND_EPS:
+        inv.credit_amount = credit_dec
+        inv.paid_amount = paid_dec
         inv.payment_status = "PARTIAL"
     else:
+        inv.credit_amount = credit_dec
+        inv.paid_amount = paid_dec
         inv.payment_status = "DUE"
 
 
@@ -137,9 +144,9 @@ def _load_locked_customer_invoices(
     return locked
 
 
-def _compute_due_breakdown(customer: Customer, invoices: List[Invoice]) -> Tuple[float, float, float, List[Invoice]]:
+def _compute_due_breakdown(customer: Customer, invoices: List[Invoice]) -> Tuple[Decimal, Decimal, Decimal, List[Invoice]]:
     open_invoices: List[Invoice] = []
-    open_invoice_due = 0.0
+    open_invoice_due = ZERO_MONEY
     for inv in invoices:
         due = _invoice_open_due(inv)
         if due > _ROUND_EPS:
@@ -147,12 +154,12 @@ def _compute_due_breakdown(customer: Customer, invoices: List[Invoice]) -> Tuple
             if inv.credit_amount is None or abs(_paise(inv.credit_amount) - due) > _ROUND_EPS:
                 inv.credit_amount = due
                 if inv.paid_amount is None:
-                    inv.paid_amount = 0.0
+                    inv.paid_amount = ZERO_MONEY
             open_invoices.append(inv)
             open_invoice_due = _paise(open_invoice_due + due)
 
-    recorded_balance = _paise(max(0.0, float(customer.outstanding_balance or 0.0)))
-    legacy_unallocated_due = _paise(max(0.0, recorded_balance - open_invoice_due))
+    recorded_balance = max(ZERO_MONEY, _paise(customer.outstanding_balance))
+    legacy_unallocated_due = max(ZERO_MONEY, _paise(recorded_balance - open_invoice_due))
     total_effective_due = _paise(open_invoice_due + legacy_unallocated_due)
     return open_invoice_due, legacy_unallocated_due, total_effective_due, open_invoices
 
@@ -190,7 +197,7 @@ def serialize_customer_payment(payment: CustomerPayment) -> CustomerPaymentOut:
             payment_id=alloc.payment_id,
             invoice_id=alloc.invoice_id,
             invoice_number=alloc.invoice.invoice_number if alloc.invoice else None,
-            allocated_amount=_paise(alloc.allocated_amount),
+            allocated_amount=as_float(alloc.allocated_amount),
             created_at=alloc.created_at,
         )
         for alloc in sorted(payment.allocations, key=lambda a: a.id)
@@ -199,11 +206,11 @@ def serialize_customer_payment(payment: CustomerPayment) -> CustomerPaymentOut:
         id=payment.id,
         business_id=payment.business_id,
         customer_id=payment.customer_id,
-        amount=_paise(payment.amount),
+        amount=as_float(payment.amount),
         payment_method=payment.payment_method,
         reference_note=payment.reference_note,
         idempotency_key=payment.idempotency_key,
-        unallocated_legacy_applied=_paise(payment.unallocated_legacy_applied),
+        unallocated_legacy_applied=as_float(payment.unallocated_legacy_applied),
         is_reversed=bool(payment.is_reversed),
         reversed_at=payment.reversed_at,
         reversed_reason=payment.reversed_reason,
@@ -275,8 +282,8 @@ def record_customer_payment(
                 customer, locked_invoices
             )
 
-            alloc_plan: List[Tuple[Invoice, float]] = []
-            legacy_applied = 0.0
+            alloc_plan: List[Tuple[Invoice, Decimal]] = []
+            legacy_applied = ZERO_MONEY
 
             if data.invoice_id is not None:
                 target_inv = by_id.get(int(data.invoice_id))
@@ -320,7 +327,7 @@ def record_customer_payment(
 
             elif data.allocations:
                 seen_ids = set()
-                alloc_sum = 0.0
+                alloc_sum = ZERO_MONEY
                 for alloc_in in data.allocations:
                     inv_id = int(alloc_in.invoice_id)
                     if inv_id in seen_ids:
@@ -398,8 +405,8 @@ def record_customer_payment(
                     legacy_applied = _paise(min(remaining, legacy_unallocated_due))
                     remaining = _paise(remaining - legacy_applied)
 
-            actual_recorded_amount = _paise(sum(t for _, t in alloc_plan) + legacy_applied)
-            if actual_recorded_amount <= 0:
+            actual_recorded_amount = _paise(sum((t for _, t in alloc_plan), ZERO_MONEY) + legacy_applied)
+            if actual_recorded_amount <= ZERO_MONEY:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="No eligible due balance available for payment allocation",
@@ -433,21 +440,21 @@ def record_customer_payment(
                     )
                 )
                 current_due = _invoice_open_due(inv)
-                inv.paid_amount = _paise(float(inv.paid_amount or 0.0) + take)
-                inv.credit_amount = _paise(max(0.0, current_due - take))
+                inv.paid_amount = _paise(_paise(inv.paid_amount) + take)
+                inv.credit_amount = max(ZERO_MONEY, _paise(current_due - take))
                 _refresh_invoice_payment_status(inv)
                 allocation_audit.append(
                     {
                         "invoice_id": inv.id,
                         "invoice_number": inv.invoice_number,
-                        "allocated_amount": take,
-                        "remaining_credit": inv.credit_amount,
+                        "allocated_amount": as_float(take),
+                        "remaining_credit": as_float(inv.credit_amount),
                         "payment_status": inv.payment_status,
                     }
                 )
 
-            new_open_invoice_due = _paise(sum(_invoice_open_due(inv) for inv in open_invoices))
-            new_legacy_due = _paise(max(0.0, legacy_unallocated_due - legacy_applied))
+            new_open_invoice_due = _paise(sum((_invoice_open_due(inv) for inv in open_invoices), ZERO_MONEY))
+            new_legacy_due = max(ZERO_MONEY, _paise(legacy_unallocated_due - legacy_applied))
             customer.outstanding_balance = _paise(new_open_invoice_due + new_legacy_due)
 
             record_audit_log(
@@ -562,21 +569,21 @@ def reverse_customer_payment(
                         detail=f"Cannot reverse allocation on {inv.status.value.lower()} invoice {inv.invoice_number}",
                     )
                 alloc_amt = _paise(alloc.allocated_amount)
-                inv.paid_amount = max(0.0, _paise(float(inv.paid_amount or 0.0) - alloc_amt))
-                inv.credit_amount = _paise(min(float(inv.total_amount), float(inv.credit_amount or 0.0) + alloc_amt))
+                inv.paid_amount = max(ZERO_MONEY, _paise(_paise(inv.paid_amount) - alloc_amt))
+                inv.credit_amount = min(_paise(inv.total_amount), _paise(_paise(inv.credit_amount) + alloc_amt))
                 _refresh_invoice_payment_status(inv)
                 restored_details.append(
                     {
                         "invoice_id": inv.id,
                         "invoice_number": inv.invoice_number,
-                        "restored_amount": alloc_amt,
-                        "credit_amount": inv.credit_amount,
+                        "restored_amount": as_float(alloc_amt),
+                        "credit_amount": as_float(inv.credit_amount),
                         "payment_status": inv.payment_status,
                     }
                 )
 
-            open_invoice_due_after = _paise(sum(_invoice_open_due(inv) for inv in locked_invoices))
-            restored_legacy_due = _paise(legacy_due_before + float(payment.unallocated_legacy_applied or 0.0))
+            open_invoice_due_after = _paise(sum((_invoice_open_due(inv) for inv in locked_invoices), ZERO_MONEY))
+            restored_legacy_due = _paise(legacy_due_before + _paise(payment.unallocated_legacy_applied))
             customer.outstanding_balance = _paise(open_invoice_due_after + restored_legacy_due)
 
             clean_reason = (reason or "Payment reversed by user").strip()[:255]
@@ -659,17 +666,17 @@ def reconcile_customer_khata(
 
         locked_invoices = _load_locked_customer_invoices(db, business_id, customer_id)
         open_invoice_due, legacy_due, total_due, open_invoices = _compute_due_breakdown(customer, locked_invoices)
-        previous = _paise(customer.outstanding_balance or 0.0)
+        previous = _paise(customer.outstanding_balance)
         customer.outstanding_balance = total_due
         db.commit()
         discrepancy = _paise(total_due - previous)
         return {
             "customer_id": customer.id,
-            "previous_balance": previous,
-            "reconciled_balance": total_due,
-            "discrepancy": discrepancy,
+            "previous_balance": as_float(previous),
+            "reconciled_balance": as_float(total_due),
+            "discrepancy": as_float(discrepancy),
             "is_reconciled": abs(discrepancy) <= _ROUND_EPS,
-            "open_invoice_due": open_invoice_due,
-            "legacy_unallocated_due": legacy_due,
+            "open_invoice_due": as_float(open_invoice_due),
+            "legacy_unallocated_due": as_float(legacy_due),
             "open_invoice_count": len(open_invoices),
         }

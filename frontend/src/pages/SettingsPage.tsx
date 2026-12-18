@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Business } from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
+import { getErrorMessage } from "../utils/errors";
 import {
   getSoundboxSettings,
   saveSoundboxSettings,
@@ -80,8 +81,8 @@ export const SettingsPage: React.FC = () => {
           setSelectedHandle("@ybl");
         }
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to load business profile");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load business profile"));
     } finally {
       setLoading(false);
     }
@@ -102,20 +103,26 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleProfileFieldChange = (field: keyof Business, value: any) => {
+  const handleProfileFieldChange = <K extends keyof Business>(field: K, value: Business[K]) => {
     if (!profile) return;
     setProfile({ ...profile, [field]: value });
     setHasUnsavedChanges(true);
   };
 
-  const handleReceiptChange = (field: keyof ReceiptSettings, value: any) => {
+  const handleReceiptChange = <K extends keyof ReceiptSettings>(
+    field: K,
+    value: ReceiptSettings[K]
+  ) => {
     const updated = { ...receipt, [field]: value };
     setReceipt(updated);
     saveReceiptSettings(updated);
     setHasUnsavedChanges(true);
   };
 
-  const handleSoundboxChange = (field: keyof SoundboxSettings, value: any) => {
+  const handleSoundboxChange = <K extends keyof SoundboxSettings>(
+    field: K,
+    value: SoundboxSettings[K]
+  ) => {
     const updated = { ...soundbox, [field]: value };
     setSoundbox(updated);
     saveSoundboxSettings(updated);
@@ -138,8 +145,8 @@ export const SettingsPage: React.FC = () => {
       setSavedSuccess(true);
       setHasUnsavedChanges(false);
       setTimeout(() => setSavedSuccess(false), 3500);
-    } catch (err: any) {
-      alert(err.message || "Failed to update business settings");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to update business settings"));
     } finally {
       setSaving(false);
     }
@@ -170,8 +177,8 @@ export const SettingsPage: React.FC = () => {
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-    } catch (err: any) {
-      alert(err.message || "Failed to download catalogue CSV");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to download catalogue CSV"));
     } finally {
       setIsExportingCsv(false);
     }
@@ -395,7 +402,7 @@ export const SettingsPage: React.FC = () => {
                 Select Your Shop's Tax Scheme:
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[
+                {([
                   {
                     key: "REGULAR_GST",
                     title: "Regular GST Scheme",
@@ -414,7 +421,7 @@ export const SettingsPage: React.FC = () => {
                     desc: "Issues simple Retail Cash Memos. For small un-registered local kirana shops.",
                     badge: "Retail Cash Memo",
                   },
-                ].map((mode) => {
+                ] as const).map((mode) => {
                   const isSelected = profile.tax_mode === mode.key;
                   return (
                     <button
@@ -1266,8 +1273,8 @@ export const SettingsPage: React.FC = () => {
                   onClick={async () => {
                     try {
                       await api.downloadGstr1Csv();
-                    } catch (err: any) {
-                      alert(err.message || "Failed to download GSTR-1 sales CSV");
+                    } catch (err: unknown) {
+                      alert(getErrorMessage(err, "Failed to download GSTR-1 sales CSV"));
                     }
                   }}
                   className="mt-4 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"

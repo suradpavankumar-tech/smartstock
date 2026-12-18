@@ -18,7 +18,7 @@ from app.schemas.business import (
     MembershipOut,
 )
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
-from app.services.auth_service import hash_password
+from app.services.auth_service import hash_password, revoke_all_user_refresh_tokens
 
 router = APIRouter(prefix="/businesses", tags=["Business Workspace"])
 
@@ -370,6 +370,7 @@ def reset_staff_password(
 
     u.hashed_password = hash_password(data.new_password)
     u.token_version = (u.token_version or 1) + 1
+    revoke_all_user_refresh_tokens(db, u.id)
     db.commit()
 
     record_audit_log(

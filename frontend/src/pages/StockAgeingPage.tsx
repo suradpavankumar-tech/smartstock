@@ -3,6 +3,7 @@ import { StockAgeingReport, StockAgeingProduct, Supplier, Business } from "../ty
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
 import { EmptyState } from "../components/EmptyState";
+import { getErrorMessage } from "../utils/errors";
 import {
   Hourglass, AlertTriangle, AlertCircle, IndianRupee, Layers, CheckCircle2,
   RefreshCw, TrendingDown, Clock, ShieldAlert, Search, Filter,
@@ -44,8 +45,8 @@ export const StockAgeingPage: React.FC = () => {
       setSuppliers(supData);
       setBusiness(bizData);
       if (supData.length > 0) setSelectedSupplierId(supData[0].id);
-    } catch (err: any) {
-      setError(err.message || "Failed to load stock ageing intelligence");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load stock ageing intelligence"));
     } finally {
       setLoading(false);
     }
@@ -438,7 +439,7 @@ export const StockAgeingPage: React.FC = () => {
                 <span className="text-slate-400 font-medium">Sort by:</span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={(e) => setSortBy(e.target.value as "VALUE_DESC" | "DAYS_DESC" | "STOCK_DESC")}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200"
                 >
                   <option value="VALUE_DESC">Highest Locked Capital (₹)</option>

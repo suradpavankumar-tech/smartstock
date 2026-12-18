@@ -135,6 +135,9 @@ def require_roles(allowed_roles: List[RoleEnum]):
         return context
     return role_checker
 
+from app.utils.money import json_default
+from app.models.audit import AuditLog
+
 def record_audit_log(
     db: Session,
     business_id: int,
@@ -152,7 +155,7 @@ def record_audit_log(
         action=action,
         entity_type=entity_type,
         entity_id=str(entity_id) if entity_id else None,
-        details_json=json.dumps(details) if details else None,
+        details_json=json.dumps(details, default=json_default) if details else None,
         ip_address=ip_address,
     )
     if not commit:

@@ -681,7 +681,7 @@ def tool_khata_receivables(db: Session, ctx: TenantContext) -> Dict[str, Any]:
         .order_by(desc(Customer.outstanding_balance), Customer.name)
         .all()
     )
-    debtors = [c for c in customers if (c.outstanding_balance or 0.0) > 0]
+    debtors = [c for c in customers if float(c.outstanding_balance or 0) > 0]
     total_due = round(sum(float(c.outstanding_balance or 0.0) for c in debtors), 2)
 
     due_invoices = (
@@ -740,12 +740,12 @@ def tool_cash_till_status(db: Session, ctx: TenantContext) -> Dict[str, Any]:
         open_shift_payload = {
             "shift_id": active.id,
             "opened_at": active.opened_at.strftime("%Y-%m-%d %H:%M"),
-            "opening_float": active.opening_float,
-            "cash_sales": cash_sales,
-            "cash_khata_collections": cash_khata,
-            "cash_expenses": cash_expenses,
-            "cash_refunds": cash_refunds,
-            "expected_cash": expected,
+            "opening_float": round(float(active.opening_float or 0), 2),
+            "cash_sales": round(float(cash_sales or 0), 2),
+            "cash_khata_collections": round(float(cash_khata or 0), 2),
+            "cash_expenses": round(float(cash_expenses or 0), 2),
+            "cash_refunds": round(float(cash_refunds or 0), 2),
+            "expected_cash": round(float(expected or 0), 2),
         }
     return {
         "has_open_shift": active is not None,
@@ -754,9 +754,9 @@ def tool_cash_till_status(db: Session, ctx: TenantContext) -> Dict[str, Any]:
             {
                 "shift_id": s.id,
                 "closed_at": s.closed_at.strftime("%Y-%m-%d %H:%M") if s.closed_at else None,
-                "expected_cash": s.expected_cash,
-                "counted_cash": s.counted_cash,
-                "variance": s.variance,
+                "expected_cash": round(float(s.expected_cash or 0), 2),
+                "counted_cash": round(float(s.counted_cash), 2) if s.counted_cash is not None else None,
+                "variance": round(float(s.variance), 2) if s.variance is not None else None,
             }
             for s in recent_closed
         ],

@@ -1,9 +1,12 @@
 import io
 import csv
+from decimal import Decimal
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_, distinct, cast, Date
 from datetime import datetime, date, timedelta
 from typing import Dict, Any, List, Optional
+
+from app.utils.money import HUNDRED, ZERO_MONEY, ZERO_QTY, as_float, money, qty, to_decimal
 
 from app.models.invoice import Invoice, InvoiceItem, SalesReturn, InvoiceStatusEnum
 from app.models.expense import Expense
@@ -54,9 +57,9 @@ def get_financial_summary(
     ).first()
 
     inv_count = invoices_q.inv_count or 0
-    gross_sales = round(float(invoices_q.gross_sales or 0.0), 2)
-    discounts = round(float(invoices_q.discounts or 0.0), 2)
-    cogs = round(float(invoices_q.cogs or 0.0), 2)
+    gross_sales = money(invoices_q.gross_sales)
+    discounts = money(invoices_q.discounts)
+    cogs = money(invoices_q.cogs)
 
     # 2. Partial Sales Returns on still-COMPLETED invoices ONLY
     # Full returns flip Invoice.status to REFUNDED (excluded above), so subtracting their
@@ -73,8 +76,8 @@ def get_financial_summary(
         )
         .all()
     )
-    returns_pretax = 0.0
-    returned_cogs = 0.0
+    returns_pretax = Decimal("0")
+    returned_cogs = Decimal("0")
     for sr in completed_returns:
         inv = sr.invoice
         inv_items = inv.items if inv else []
@@ -82,47 +85,52 @@ def get_financial_summary(
         for ii in inv_items:
             by_pid.setdefault(ii.product_id, []).append(ii)
 
-        raw_sr_pretax = 0.0
-        raw_sr_subtotal_sum = 0.0
-        sr_cogs = 0.0
+        raw_sr_pretax = Decimal("0")
+        raw_sr_subtotal_sum = ZERO_MONEY
+        sr_cogs = Decimal("0")
         for ri in sr.items:
             matched = by_pid.get(ri.product_id, [])
-            qty_sum = sum(float(m.quantity or 0.0) for m in matched)
-            if inv and float(inv.tax_amount or 0.0) <= 0.0:
-                eff_tax_rate = 0.0
-            elif matched and qty_sum > 0:
-                eff_tax_rate = sum(float(m.tax_rate_percent or 0.0) * float(m.quantity or 0.0) for m in matched) / qty_sum
+            qty_sum = sum((qty(m.quantity) for m in matched), ZERO_QTY)
+            if inv and money(inv.tax_amount) <= ZERO_MONEY:
+                eff_tax_rate = Decimal("0")
+            elif matched and qty_sum > ZERO_QTY:
+                eff_tax_rate = sum(
+                    (to_decimal(m.tax_rate_percent) * to_decimal(m.quantity) for m in matched),
+                    Decimal("0"),
+                ) / qty_sum
             else:
-                eff_tax_rate = 0.0
+                eff_tax_rate = Decimal("0")
 
-            sub = float(ri.refund_subtotal or 0.0)
-            raw_sr_subtotal_sum += sub
-            raw_sr_pretax += sub / (1.0 + eff_tax_rate / 100.0)
+            sub = money(ri.refund_subtotal)
+            raw_sr_subtotal_sum = money(raw_sr_subtotal_sum + sub)
+            divisor = Decimal("1") + (eff_tax_rate / HUNDRED)
+            raw_sr_pretax += (sub / divisor) if divisor > Decimal("0") else sub
 
-            if matched and qty_sum > 0:
-                avg_unit_cost = sum(float(m.total_cost or 0.0) for m in matched) / qty_sum
-                sr_cogs += float(ri.quantity or 0.0) * avg_unit_cost
+            if matched and qty_sum > ZERO_QTY:
+                avg_unit_cost = sum((to_decimal(m.total_cost) for m in matched), Decimal("0")) / qty_sum
+                sr_cogs += to_decimal(ri.quantity) * avg_unit_cost
 
+        sr_refund_dec = money(sr.refund_amount)
         if not sr.items:
-            inv_taxable = max(0.0, float((inv.subtotal or 0.0) - (inv.discount_amount or 0.0))) if inv else 0.0
-            eff_inv_rate = (float(inv.tax_amount or 0.0) / inv_taxable) if (inv and inv_taxable > 0) else 0.0
-            raw_sr_pretax = float(sr.refund_amount or 0.0) / (1.0 + eff_inv_rate)
-        elif raw_sr_subtotal_sum > 0 and float(sr.refund_amount or 0.0) < raw_sr_subtotal_sum:
-            raw_sr_pretax *= float(sr.refund_amount or 0.0) / raw_sr_subtotal_sum
+            inv_taxable = max(ZERO_MONEY, money(to_decimal(inv.subtotal) - to_decimal(inv.discount_amount))) if inv else ZERO_MONEY
+            eff_inv_rate = (to_decimal(inv.tax_amount) / inv_taxable) if (inv and inv_taxable > ZERO_MONEY) else Decimal("0")
+            raw_sr_pretax = sr_refund_dec / (Decimal("1") + eff_inv_rate)
+        elif raw_sr_subtotal_sum > ZERO_MONEY and sr_refund_dec < raw_sr_subtotal_sum:
+            raw_sr_pretax *= sr_refund_dec / raw_sr_subtotal_sum
 
-        if inv and sr_cogs > float(inv.total_cost or 0.0):
-            sr_cogs = float(inv.total_cost or 0.0)
+        if inv and sr_cogs > to_decimal(inv.total_cost):
+            sr_cogs = to_decimal(inv.total_cost)
 
         returns_pretax += raw_sr_pretax
         returned_cogs += sr_cogs
 
-    returns = round(returns_pretax, 2)
-    cogs = max(0.0, round(cogs - returned_cogs, 2))
+    returns = money(returns_pretax)
+    cogs = max(ZERO_MONEY, money(cogs - money(returned_cogs)))
 
-    net_sales = max(0.0, round(gross_sales - discounts - returns, 2))
-    gross_profit = round(net_sales - cogs, 2)
-    gross_margin_percent = round((gross_profit / net_sales * 100.0), 2) if net_sales > 0 else 0.0
-    avg_order_val = round(net_sales / inv_count, 2) if inv_count > 0 else 0.0
+    net_sales = max(ZERO_MONEY, money(gross_sales - discounts - returns))
+    gross_profit = money(net_sales - cogs)
+    gross_margin_percent = money((gross_profit / net_sales) * HUNDRED) if net_sales > ZERO_MONEY else ZERO_MONEY
+    avg_order_val = money(net_sales / Decimal(inv_count)) if inv_count > 0 else ZERO_MONEY
 
     # 3. Operating Expenses
     expenses_sum = db.query(
@@ -132,8 +140,8 @@ def get_financial_summary(
         Expense.expense_date >= start_date,
         Expense.expense_date <= end_date
     ).scalar() or 0.0
-    operating_expenses = round(float(expenses_sum), 2)
-    operating_profit = round(gross_profit - operating_expenses, 2)
+    operating_expenses = money(expenses_sum)
+    operating_profit = money(gross_profit - operating_expenses)
 
     # 4. Inventory Valuation & Units
     products = db.query(Product).filter(
@@ -141,33 +149,33 @@ def get_financial_summary(
         Product.is_archived == False
     ).all()
 
-    inventory_valuation = 0.0
-    total_stock_units = 0.0
+    inventory_valuation = ZERO_MONEY
+    total_stock_units = ZERO_QTY
     low_stock_count = 0
 
     for p in products:
-        units = max(0.0, p.current_stock)
+        units = max(ZERO_QTY, qty(p.current_stock))
         total_stock_units += units
-        inventory_valuation += units * p.purchase_cost
+        inventory_valuation += units * to_decimal(p.purchase_cost)
         if p.current_stock <= p.reorder_threshold:
             low_stock_count += 1
 
     return FinancialSummaryOut(
         start_date=start_date,
         end_date=end_date,
-        gross_sales=gross_sales,
-        discounts=discounts,
-        returns=returns,
-        net_sales=net_sales,
-        cost_of_goods_sold=cogs,
-        gross_profit=gross_profit,
-        gross_margin_percent=gross_margin_percent,
-        operating_expenses=operating_expenses,
-        operating_profit=operating_profit,
+        gross_sales=as_float(gross_sales),
+        discounts=as_float(discounts),
+        returns=as_float(returns),
+        net_sales=as_float(net_sales),
+        cost_of_goods_sold=as_float(cogs),
+        gross_profit=as_float(gross_profit),
+        gross_margin_percent=as_float(gross_margin_percent),
+        operating_expenses=as_float(operating_expenses),
+        operating_profit=as_float(operating_profit),
         total_invoices_count=inv_count,
-        average_order_value=avg_order_val,
-        inventory_valuation=round(inventory_valuation, 2),
-        total_stock_units=round(total_stock_units, 2),
+        average_order_value=as_float(avg_order_val),
+        inventory_valuation=as_float(inventory_valuation),
+        total_stock_units=as_float(total_stock_units),
         low_stock_products_count=low_stock_count
     )
 
@@ -187,29 +195,30 @@ def get_daily_sales_trend(
     ).all()
 
     # Aggregate by date
-    daily_map: Dict[str, Dict[str, float]] = {}
+    daily_map: Dict[str, Dict[str, Any]] = {}
     curr = start_date
     while curr <= end_date:
         d_str = curr.strftime("%Y-%m-%d")
-        daily_map[d_str] = {"sales": 0.0, "cost": 0.0, "profit": 0.0, "invoices": 0}
+        daily_map[d_str] = {"sales": ZERO_MONEY, "cost": ZERO_MONEY, "profit": ZERO_MONEY, "invoices": 0}
         curr += timedelta(days=1)
 
     for inv in invoices:
         d_str = inv.created_at.strftime("%Y-%m-%d")
         if d_str in daily_map:
-            net_inv = inv.subtotal - inv.discount_amount
+            net_inv = money(to_decimal(inv.subtotal) - to_decimal(inv.discount_amount))
+            inv_cost = money(inv.total_cost)
             daily_map[d_str]["sales"] += net_inv
-            daily_map[d_str]["cost"] += inv.total_cost
-            daily_map[d_str]["profit"] += (net_inv - inv.total_cost)
+            daily_map[d_str]["cost"] += inv_cost
+            daily_map[d_str]["profit"] += (net_inv - inv_cost)
             daily_map[d_str]["invoices"] += 1
 
     result = []
     for d_str, data in sorted(daily_map.items()):
         result.append(DailySalesPoint(
             date=d_str,
-            sales=round(data["sales"], 2),
-            cost=round(data["cost"], 2),
-            profit=round(data["profit"], 2),
+            sales=as_float(data["sales"]),
+            cost=as_float(data["cost"]),
+            profit=as_float(data["profit"]),
             invoices=data["invoices"]
         ))
     return result
@@ -425,12 +434,12 @@ def get_gstr1_report(
     b2cs_dict: Dict[float, Dict[str, Any]] = {}
     hsn_dict: Dict[str, Dict[str, Any]] = {}
 
-    tot_taxable = 0.0
-    tot_cgst = 0.0
-    tot_sgst = 0.0
-    tot_igst = 0.0
-    tot_tax = 0.0
-    grand_total = 0.0
+    tot_taxable = ZERO_MONEY
+    tot_cgst = ZERO_MONEY
+    tot_sgst = ZERO_MONEY
+    tot_igst = ZERO_MONEY
+    tot_tax = ZERO_MONEY
+    grand_total = ZERO_MONEY
 
     first_inv = completed_invoices[0].invoice_number if completed_invoices else None
     last_inv = completed_invoices[-1].invoice_number if completed_invoices else None
@@ -451,17 +460,17 @@ def get_gstr1_report(
         cust_gstin = (cust.gstin.strip() if cust and cust.gstin else None)
         is_b2b = bool(cust_gstin and len(cust_gstin) >= 10)
 
-        inv_taxable = round(inv.subtotal - inv.discount_amount, 2)
-        inv_cgst = round(inv.cgst_amount, 2)
-        inv_sgst = round(inv.sgst_amount, 2)
-        inv_igst = round(inv.igst_amount, 2)
-        inv_total = round(inv.total_amount, 2)
+        inv_taxable = money(to_decimal(inv.subtotal) - to_decimal(inv.discount_amount))
+        inv_cgst = money(inv.cgst_amount)
+        inv_sgst = money(inv.sgst_amount)
+        inv_igst = money(inv.igst_amount)
+        inv_total = money(inv.total_amount)
 
         tot_taxable += inv_taxable
         tot_cgst += inv_cgst
         tot_sgst += inv_sgst
         tot_igst += inv_igst
-        tot_tax += round(inv.tax_amount, 2)
+        tot_tax += money(inv.tax_amount)
         grand_total += inv_total
 
         if is_b2b:
@@ -470,43 +479,45 @@ def get_gstr1_report(
                 invoice_date=inv.created_at.strftime("%Y-%m-%d"),
                 customer_name=inv.customer_name or (cust.name if cust else None) or "Unknown Customer",
                 customer_gstin=cust_gstin,
-                taxable_value=inv_taxable,
-                cgst_amount=inv_cgst,
-                sgst_amount=inv_sgst,
-                igst_amount=inv_igst,
-                total_amount=inv_total
+                taxable_value=as_float(inv_taxable),
+                cgst_amount=as_float(inv_cgst),
+                sgst_amount=as_float(inv_sgst),
+                igst_amount=as_float(inv_igst),
+                total_amount=as_float(inv_total)
             ))
 
         # Process invoice items for B2CS and HSN
         items = db.query(InvoiceItem).filter(InvoiceItem.invoice_id == inv.id).all()
-        raw_items_taxable_sum = sum(round(float(it.total_amount) - float(it.tax_amount), 2) for it in items)
+        raw_items_taxable_sum = sum((money(to_decimal(it.total_amount) - to_decimal(it.tax_amount)) for it in items), ZERO_MONEY)
         taxable_scale = (
             (inv_taxable / raw_items_taxable_sum)
-            if (raw_items_taxable_sum > 0 and abs(raw_items_taxable_sum - inv_taxable) > 0.02)
-            else 1.0
+            if (raw_items_taxable_sum > ZERO_MONEY and abs(raw_items_taxable_sum - inv_taxable) > Decimal("0.02"))
+            else Decimal("1")
         )
-        raw_items_total_sum = sum(round(float(it.total_amount), 2) for it in items)
+        raw_items_total_sum = sum((money(it.total_amount) for it in items), ZERO_MONEY)
         total_scale = (
             (inv_total / raw_items_total_sum)
-            if (raw_items_total_sum > 0 and abs(raw_items_total_sum - inv_total) > 0.02)
-            else 1.0
+            if (raw_items_total_sum > ZERO_MONEY and abs(raw_items_total_sum - inv_total) > Decimal("0.02"))
+            else Decimal("1")
         )
         for it in items:
             rate = round(float(it.tax_rate_percent or 0.0), 1)
-            item_taxable = round((float(it.total_amount) - float(it.tax_amount)) * taxable_scale, 2)
-            item_cgst = round(float(it.tax_amount) / 2.0, 2)
-            item_sgst = round(float(it.tax_amount) - item_cgst, 2)
-            item_total = round(float(it.total_amount) * total_scale, 2)
+            it_tax = money(it.tax_amount)
+            it_tot = money(it.total_amount)
+            item_taxable = money((it_tot - it_tax) * taxable_scale)
+            item_cgst = money(it_tax / Decimal("2"))
+            item_sgst = money(it_tax - item_cgst)
+            item_total = money(it_tot * total_scale)
 
             # B2CS (if not B2B)
             if not is_b2b:
                 if rate not in b2cs_dict:
                     b2cs_dict[rate] = {
                         "tax_rate": rate,
-                        "taxable_value": 0.0,
-                        "cgst_amount": 0.0,
-                        "sgst_amount": 0.0,
-                        "total_amount": 0.0,
+                        "taxable_value": ZERO_MONEY,
+                        "cgst_amount": ZERO_MONEY,
+                        "sgst_amount": ZERO_MONEY,
+                        "total_amount": ZERO_MONEY,
                         "invoices": set()
                     }
                 b2cs_dict[rate]["taxable_value"] += item_taxable
@@ -521,14 +532,14 @@ def get_gstr1_report(
                 hsn_dict[item_key] = {
                     "product_name": it.product_name,
                     "unit": it.unit or "piece",
-                    "total_quantity": 0.0,
+                    "total_quantity": ZERO_QTY,
                     "tax_rate": rate,
-                    "taxable_value": 0.0,
-                    "cgst_amount": 0.0,
-                    "sgst_amount": 0.0,
-                    "total_amount": 0.0
+                    "taxable_value": ZERO_MONEY,
+                    "cgst_amount": ZERO_MONEY,
+                    "sgst_amount": ZERO_MONEY,
+                    "total_amount": ZERO_MONEY
                 }
-            hsn_dict[item_key]["total_quantity"] += it.quantity
+            hsn_dict[item_key]["total_quantity"] += qty(it.quantity)
             hsn_dict[item_key]["taxable_value"] += item_taxable
             hsn_dict[item_key]["cgst_amount"] += item_cgst
             hsn_dict[item_key]["sgst_amount"] += item_sgst
@@ -537,10 +548,10 @@ def get_gstr1_report(
     b2cs_list = [
         Gstr1B2csItem(
             tax_rate=v["tax_rate"],
-            taxable_value=round(v["taxable_value"], 2),
-            cgst_amount=round(v["cgst_amount"], 2),
-            sgst_amount=round(v["sgst_amount"], 2),
-            total_amount=round(v["total_amount"], 2),
+            taxable_value=as_float(v["taxable_value"]),
+            cgst_amount=as_float(v["cgst_amount"]),
+            sgst_amount=as_float(v["sgst_amount"]),
+            total_amount=as_float(v["total_amount"]),
             invoice_count=len(v["invoices"])
         )
         for _, v in sorted(b2cs_dict.items(), key=lambda x: x[0])
@@ -550,12 +561,12 @@ def get_gstr1_report(
         Gstr1HsnItem(
             product_name=v["product_name"],
             unit=v["unit"],
-            total_quantity=round(v["total_quantity"], 2),
+            total_quantity=as_float(v["total_quantity"], 2),
             tax_rate=v["tax_rate"],
-            taxable_value=round(v["taxable_value"], 2),
-            cgst_amount=round(v["cgst_amount"], 2),
-            sgst_amount=round(v["sgst_amount"], 2),
-            total_amount=round(v["total_amount"], 2)
+            taxable_value=as_float(v["taxable_value"]),
+            cgst_amount=as_float(v["cgst_amount"]),
+            sgst_amount=as_float(v["sgst_amount"]),
+            total_amount=as_float(v["total_amount"])
         )
         for _, v in sorted(hsn_dict.items(), key=lambda x: x[1]["total_amount"], reverse=True)
     ]
@@ -568,12 +579,12 @@ def get_gstr1_report(
         net_invoices=len(completed_invoices),
         first_invoice_number=first_inv,
         last_invoice_number=last_inv,
-        total_taxable_value=round(tot_taxable, 2),
-        total_cgst=round(tot_cgst, 2),
-        total_sgst=round(tot_sgst, 2),
-        total_igst=round(tot_igst, 2),
-        total_tax=round(tot_tax, 2),
-        grand_total=round(grand_total, 2)
+        total_taxable_value=as_float(tot_taxable),
+        total_cgst=as_float(tot_cgst),
+        total_sgst=as_float(tot_sgst),
+        total_igst=as_float(tot_igst),
+        total_tax=as_float(tot_tax),
+        grand_total=as_float(grand_total)
     )
 
     return Gstr1ReportOut(
@@ -664,3 +675,6 @@ def export_gstr1_csv_string(report: Gstr1ReportOut, shop_name: str, gstin: Optio
     writer.writerow(["Generated via SmartStock Retail Platform", datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
 
     return output.getvalue()
+
+
+from app.services.gst_report_service import get_gstr3b_report, export_gstr3b_csv_string  # noqa: E402, F401

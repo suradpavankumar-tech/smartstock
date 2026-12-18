@@ -23,6 +23,23 @@ import {
 } from "lucide-react";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { getErrorMessage } from "../utils/errors";
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((evt: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+interface SpeechRecognitionWindow extends Window {
+  SpeechRecognition?: new () => SpeechRecognitionInstance;
+  webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+}
 import { useLanguage } from "../context/LanguageContext";
 import { NavItemKey } from "../components/Sidebar";
 import {
@@ -112,7 +129,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const plusMenuRef = useRef<HTMLDivElement | null>(null);
   const handledExternalNonceRef = useRef<number | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -121,7 +138,10 @@ export const AgentPage: React.FC<AgentPageProps> = ({
 
   const hasSpeechInput =
     typeof window !== "undefined" &&
-    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+    Boolean(
+      (window as SpeechRecognitionWindow).SpeechRecognition ||
+        (window as SpeechRecognitionWindow).webkitSpeechRecognition
+    );
   const hasSpeechOutput = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const refreshRuntime = useCallback(async () => {
@@ -129,8 +149,8 @@ export const AgentPage: React.FC<AgentPageProps> = ({
       setLoadError(null);
       const rt = await api.getAiRuntime();
       setRuntime(rt);
-    } catch (err: any) {
-      setLoadError(err.message || "Unable to connect to SmartStock AI");
+    } catch (err: unknown) {
+      setLoadError(getErrorMessage(err, "Unable to connect to SmartStock AI"));
     }
   }, []);
 
@@ -195,8 +215,8 @@ export const AgentPage: React.FC<AgentPageProps> = ({
     try {
       const msgs = await api.getAiConversationMessages(conv.id);
       setMessages(msgs);
-    } catch (err: any) {
-      setLoadError(err.message || "Failed to load conversation history");
+    } catch (err: unknown) {
+      setLoadError(getErrorMessage(err, "Failed to load conversation history"));
     }
   };
 
@@ -255,7 +275,9 @@ export const AgentPage: React.FC<AgentPageProps> = ({
       return;
     }
     const SpeechRec =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      (window as SpeechRecognitionWindow).SpeechRecognition ||
+      (window as SpeechRecognitionWindow).webkitSpeechRecognition;
+    if (!SpeechRec) return;
     const rec = new SpeechRec();
     rec.lang =
       aiLang === "kn" || appLanguage === "kn"
@@ -265,7 +287,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
         : "en-IN";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
-    rec.onresult = (evt: any) => {
+    rec.onresult = (evt) => {
       const transcript = evt.results?.[0]?.[0]?.transcript || "";
       if (transcript) {
         setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
@@ -387,10 +409,10 @@ export const AgentPage: React.FC<AgentPageProps> = ({
 
         void loadConversations();
         void refreshRuntime();
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (reqSeq !== requestSeqRef.current) return;
 
-        if (err?.name === "AbortError" || controller.signal.aborted) {
+        if ((err instanceof Error && err.name === "AbortError") || controller.signal.aborted) {
           const partial = streamTextRef.current.trimEnd();
           if (partial) {
             const stoppedNote =
@@ -431,7 +453,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
           id: Date.now() + 1,
           conversation_id: activeConversationId || 0,
           role: "assistant",
-          content: err.message || "SmartStock AI encountered a connection error.",
+          content: getErrorMessage(err, "SmartStock AI encountered a connection error."),
           mode: targetMode,
           language: aiLang,
           confidence: 0,
@@ -512,8 +534,8 @@ export const AgentPage: React.FC<AgentPageProps> = ({
             : `Analyze uploaded ${doc.document_type.toLowerCase().replace(/_/g, " ")}: ${doc.filename}`
         );
       }
-    } catch (err: any) {
-      setLoadError(err.message || "Document upload failed.");
+    } catch (err: unknown) {
+      setLoadError(getErrorMessage(err, "Document upload failed."));
     } finally {
       setUploadingDoc(false);
       e.target.value = "";

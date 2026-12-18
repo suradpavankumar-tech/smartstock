@@ -8,6 +8,7 @@ import {
 } from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
+import { getErrorMessage } from "../utils/errors";
 import { KannadaText } from "../components/common/KannadaText";
 import {
   BarChart3,
@@ -111,8 +112,8 @@ export const AnalyticsPage: React.FC = () => {
       setDailySales(monthStart ? dailyData.filter((d) => d.date >= monthStart) : dailyData);
       setTopProducts(topData);
       setCategories([...catData].sort((a, b) => b.revenue - a.revenue));
-    } catch (err: any) {
-      setError(err.message || "Failed to load financial analytics");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load financial analytics"));
     } finally {
       setLoading(false);
     }
@@ -249,7 +250,7 @@ export const AnalyticsPage: React.FC = () => {
                 className="liquid-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                <span>{isKn ? "GSTR-1 ವರದಿ" : "Export GSTR-1"}</span>
+                <span>{isKn ? "GST (GSTR-1 / 3B)" : "GST Filing Exports"}</span>
               </button>
             </div>
           </div>

@@ -9,6 +9,7 @@ from app.models.expense import Expense, ExpenseCategoryEnum
 from app.models.business import RoleEnum
 from app.schemas.expense import ExpenseCreate, ExpenseUpdate, ExpenseOut
 from app.dependencies import get_tenant_context, TenantContext, require_roles, record_audit_log
+from app.utils.money import money
 
 router = APIRouter(prefix="/expenses", tags=["Operating Expenses"])
 
@@ -49,7 +50,7 @@ def record_expense(
         business_id=ctx.business.id,
         category=data.category,
         title=data.title.strip(),
-        amount=round(data.amount, 2),
+        amount=money(data.amount),
         payment_method=data.payment_method,
         expense_date=data.expense_date,
         notes=data.notes,

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { User, BusinessSummary } from "../types";
+import { User, BusinessSummary, RegisterRequest } from "../types";
 import { api } from "../services/api";
 
 interface AuthContextType {
@@ -10,7 +10,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, pass: string) => Promise<void>;
-  register: (data: any) => Promise<void>;
+  register: (data: RegisterRequest) => Promise<void>;
   acceptInvitation: (data: { token: string; full_name?: string; password?: string }) => Promise<void>;
   switchBusiness: (businessId: number) => Promise<void>;
   logout: () => void;
@@ -65,14 +65,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCurrentBusiness(data.current_business);
         localStorage.setItem("smartstock_active_business_id", data.current_business.id.toString());
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Failed to load user profile:", err);
       const tokenCleared = !localStorage.getItem("smartstock_token");
       const isUnauthorized =
         tokenCleared ||
         (err instanceof Error && err.message.includes("Session expired"));
       if (isUnauthorized) {
-        logout();
+        clearSession();
       }
     } finally {
       setIsLoading(false);
@@ -91,9 +91,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
     }
 
-    const handleLogoutEvent = () => logout();
+    const handleLogoutEvent = () => clearSession();
+    const handleRefreshedEvent = (ev: Event) => {
+      const nextToken = (ev as CustomEvent<string>).detail;
+      if (nextToken) {
+        fetchedTokenRef.current = nextToken;
+        setToken(nextToken);
+      }
+    };
     window.addEventListener("auth:logout", handleLogoutEvent);
-    return () => window.removeEventListener("auth:logout", handleLogoutEvent);
+    window.addEventListener("auth:refreshed", handleRefreshedEvent);
+    return () => {
+      window.removeEventListener("auth:logout", handleLogoutEvent);
+      window.removeEventListener("auth:refreshed", handleRefreshedEvent);
+    };
   }, [token]);
 
   const login = async (email: string, pass: string) => {
@@ -106,7 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await refreshProfile(res.access_token);
   };
 
-  const register = async (data: any) => {
+  const register = async (data: RegisterRequest) => {
     const res = await api.register(data);
     localStorage.setItem("smartstock_token", res.access_token);
     if (res.business_id) {
@@ -134,7 +145,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await refreshProfile(res.access_token);
   };
 
-  const logout = () => {
+  const clearSession = () => {
     fetchedTokenRef.current = null;
     localStorage.removeItem("smartstock_token");
     localStorage.removeItem("smartstock_active_business_id");
@@ -142,6 +153,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setCurrentBusiness(null);
     setBusinesses([]);
+  };
+
+  const logout = () => {
+    clearSession();
+    void api.logout();
   };
 
   return (

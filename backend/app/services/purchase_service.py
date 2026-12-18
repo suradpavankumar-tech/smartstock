@@ -1,11 +1,14 @@
 from collections import defaultdict
 from datetime import datetime, date, timezone
+from decimal import Decimal
 import math
 from typing import Dict, List, Optional, Tuple
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+from app.utils.money import HUNDRED, ZERO_MONEY, ZERO_QTY, as_float, money, qty, to_decimal
 
 from app.models.purchase import (
     Supplier,
@@ -63,8 +66,8 @@ def create_purchase_order(
                 if not supplier:
                     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
 
-                subtotal = 0.0
-                tax_total = 0.0
+                subtotal = ZERO_MONEY
+                tax_total = ZERO_MONEY
                 po_items_to_create = []
 
                 for item_in in data.items:
@@ -78,22 +81,27 @@ def create_purchase_order(
                             detail=f"Product ID {item_in.product_id} not found",
                         )
 
-                    line_subtotal = round(item_in.quantity_ordered * item_in.unit_cost, 2)
-                    line_tax = round((line_subtotal * item_in.tax_rate_percent) / 100.0, 2)
-                    line_total = line_subtotal + line_tax
+                    q_ord = qty(item_in.quantity_ordered)
+                    u_cost = money(item_in.unit_cost)
+                    t_rate = money(item_in.tax_rate_percent)
+                    line_subtotal = money(q_ord * u_cost)
+                    line_tax = money((line_subtotal * t_rate) / HUNDRED)
+                    line_total = money(line_subtotal + line_tax)
 
                     subtotal += line_subtotal
                     tax_total += line_tax
 
                     po_items_to_create.append({
                         "product_id": product.id,
-                        "quantity_ordered": item_in.quantity_ordered,
-                        "unit_cost": item_in.unit_cost,
-                        "tax_rate_percent": item_in.tax_rate_percent,
+                        "quantity_ordered": q_ord,
+                        "unit_cost": u_cost,
+                        "tax_rate_percent": t_rate,
                         "total_cost": line_total
                     })
 
                 po_number = generate_po_number(db, business_id)
+                subtotal_q = money(subtotal)
+                tax_total_q = money(tax_total)
                 po = PurchaseOrder(
                     business_id=business_id,
                     supplier_id=supplier.id,
@@ -101,9 +109,9 @@ def create_purchase_order(
                     status=POStatusEnum.ORDERED,
                     order_date=data.order_date,
                     expected_delivery_date=data.expected_delivery_date,
-                    subtotal=round(subtotal, 2),
-                    tax_amount=round(tax_total, 2),
-                    total_amount=round(subtotal + tax_total, 2),
+                    subtotal=subtotal_q,
+                    tax_amount=tax_total_q,
+                    total_amount=money(subtotal_q + tax_total_q),
                     notes=data.notes,
                     created_by_user_id=user_id,
                     created_at=_utc_now_naive(),
@@ -116,7 +124,7 @@ def create_purchase_order(
                         purchase_order_id=po.id,
                         product_id=item["product_id"],
                         quantity_ordered=item["quantity_ordered"],
-                        quantity_received=0.0,
+                        quantity_received=ZERO_QTY,
                         unit_cost=item["unit_cost"],
                         tax_rate_percent=item["tax_rate_percent"],
                         total_cost=item["total_cost"]
@@ -286,7 +294,7 @@ def _receive_purchase_order_items_once(
             )
             po_items_by_id: Dict[int, PurchaseOrderItem] = {item.id: item for item in po_items}
 
-            requested_by_po_item: Dict[int, float] = defaultdict(float)
+            requested_by_po_item: Dict[int, Decimal] = defaultdict(lambda: ZERO_QTY)
             line_count_by_po_item: Dict[int, int] = defaultdict(int)
             validated_lines: List[Tuple] = []
 
@@ -297,8 +305,8 @@ def _receive_purchase_order_items_once(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Receipt quantity must be a finite positive number",
                     )
-                qty_now = round(float(raw_qty), 4)
-                if qty_now <= 0:
+                qty_now = qty(raw_qty)
+                if qty_now <= ZERO_QTY:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Receipt quantity must be greater than zero",
@@ -314,25 +322,25 @@ def _receive_purchase_order_items_once(
                         ),
                     )
 
-                requested_by_po_item[po_item.id] = round(requested_by_po_item[po_item.id] + qty_now, 4)
+                requested_by_po_item[po_item.id] = qty(requested_by_po_item[po_item.id] + qty_now)
                 line_count_by_po_item[po_item.id] += 1
                 validated_lines.append((item_input, po_item, qty_now))
 
             # Validate cumulative quantities against remaining PO item balances before mutating state
             for item_id in sorted(requested_by_po_item.keys()):
                 po_item = po_items_by_id[item_id]
-                ordered = float(po_item.quantity_ordered or 0.0)
-                already_received = float(po_item.quantity_received or 0.0)
-                remaining = round(ordered - already_received, 4)
+                ordered = qty(po_item.quantity_ordered)
+                already_received = qty(po_item.quantity_received)
+                remaining = qty(ordered - already_received)
                 total_requested = requested_by_po_item[item_id]
-                if remaining <= 0 or total_requested > remaining + 1e-6:
+                if remaining <= ZERO_QTY or total_requested > remaining:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=(
                             f"Over-receiving rejected for PO item #{item_id} "
-                            f"(Product ID {po_item.product_id}): ordered {ordered}, "
-                            f"already received {already_received}, "
-                            f"remaining {max(0.0, remaining)}, requested {total_requested}"
+                            f"(Product ID {po_item.product_id}): ordered {as_float(ordered, 3)}, "
+                            f"already received {as_float(already_received, 3)}, "
+                            f"remaining {max(0.0, as_float(remaining, 3))}, requested {as_float(total_requested, 3)}"
                         ),
                     )
 
@@ -372,18 +380,19 @@ def _receive_purchase_order_items_once(
             seen_line_idx: Dict[int, int] = defaultdict(int)
             for item_input, po_item, qty_now in validated_lines:
                 seen_line_idx[po_item.id] += 1
-                line_remaining = round(float(po_item.quantity_ordered) - float(po_item.quantity_received), 4)
-                effective_qty = min(qty_now, line_remaining) if qty_now > line_remaining else qty_now
-                effective_qty = round(float(effective_qty), 4)
-                if effective_qty <= 0:
+                ordered_dec = qty(po_item.quantity_ordered)
+                received_dec = qty(po_item.quantity_received)
+                line_remaining = qty(ordered_dec - received_dec)
+                effective_qty = qty(min(qty_now, line_remaining))
+                if effective_qty <= ZERO_QTY:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Remaining quantity exhausted for PO item #{po_item.id}",
                     )
 
-                new_received = round(float(po_item.quantity_received) + effective_qty, 4)
-                if abs(float(po_item.quantity_ordered) - new_received) <= 1e-4:
-                    new_received = float(po_item.quantity_ordered)
+                new_received = qty(received_dec + effective_qty)
+                if new_received >= ordered_dec:
+                    new_received = ordered_dec
                 po_item.quantity_received = new_received
 
                 prod = locked_products[po_item.product_id]
@@ -399,8 +408,8 @@ def _receive_purchase_order_items_once(
                     db=db,
                     business_id=business_id,
                     product=prod,
-                    quantity=effective_qty,
-                    unit_cost=po_item.unit_cost,
+                    quantity=as_float(effective_qty, 3),
+                    unit_cost=as_float(po_item.unit_cost, 2),
                     movement_type=MovementTypeEnum.PURCHASE_RECEIVE,
                     batch_number=batch_label,
                     expiry_date=item_input.expiry_date,
@@ -418,7 +427,7 @@ def _receive_purchase_order_items_once(
                         product_id=prod.id,
                         batch_id=batch.id,
                         quantity_received=effective_qty,
-                        unit_cost=po_item.unit_cost,
+                        unit_cost=money(po_item.unit_cost),
                         batch_number=batch.batch_number,
                         expiry_date=item_input.expiry_date,
                         created_at=_utc_now_naive(),
@@ -426,10 +435,10 @@ def _receive_purchase_order_items_once(
                 )
 
             all_completed = all(
-                (float(item.quantity_received) + 1e-4 >= float(item.quantity_ordered))
+                qty(item.quantity_received) >= qty(item.quantity_ordered)
                 for item in po_items
             )
-            any_received = any((float(item.quantity_received) > 0) for item in po_items)
+            any_received = any(qty(item.quantity_received) > ZERO_QTY for item in po_items)
 
             if all_completed:
                 po.status = POStatusEnum.COMPLETED

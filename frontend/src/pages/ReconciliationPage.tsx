@@ -3,6 +3,7 @@ import { ReconciliationSession, ReconciliationItem, Product } from "../types";
 import { api } from "../services/api";
 import { useLanguage } from "../context/LanguageContext";
 import { EmptyState } from "../components/EmptyState";
+import { getErrorMessage } from "../utils/errors";
 import {
   ClipboardCheck, Plus, CheckCircle2, Clock, AlertTriangle,
   ArrowRight, X, RefreshCw, FileText, Check, ShieldAlert,
@@ -50,8 +51,8 @@ export const ReconciliationPage: React.FC = () => {
       if (inProg && !activeSession) {
         await loadSessionDetail(inProg.id);
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to load reconciliation sessions");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Failed to load reconciliation sessions"));
     } finally {
       setLoading(false);
     }
@@ -78,8 +79,8 @@ export const ReconciliationPage: React.FC = () => {
       const res = await api.getReconciliationDetail(sessionId);
       setActiveSession(res.session);
       setSessionItems(res.items);
-    } catch (err: any) {
-      alert(err.message || "Failed to load session details");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to load session details"));
     } finally {
       setDetailLoading(false);
     }
@@ -90,8 +91,8 @@ export const ReconciliationPage: React.FC = () => {
       const newSession = await api.startReconciliationSession("Physical stock audit");
       await fetchSessions();
       await loadSessionDetail(newSession.id);
-    } catch (err: any) {
-      alert(err.message || "Failed to start stock audit session");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to start stock audit session"));
     }
   };
 
@@ -110,8 +111,8 @@ export const ReconciliationPage: React.FC = () => {
       });
       setCountForm((prev) => ({ ...prev, counted_quantity: "", notes: "" }));
       await loadSessionDetail(activeSession.id);
-    } catch (err: any) {
-      alert(err.message || "Failed to record physical count");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to record physical count"));
     }
   };
 
@@ -126,8 +127,8 @@ export const ReconciliationPage: React.FC = () => {
       alert("Stock audit approved! Inventory balances and immutable stock ledger have been adjusted.");
       setActiveSession(null);
       await fetchSessions();
-    } catch (err: any) {
-      alert(err.message || "Failed to approve session");
+    } catch (err: unknown) {
+      alert(getErrorMessage(err, "Failed to approve session"));
     } finally {
       setApproving(false);
     }

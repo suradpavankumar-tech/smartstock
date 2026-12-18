@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { api } from "../services/api";
 import { InvitationPreview } from "../types";
+import { getErrorMessage } from "../utils/errors";
 
 export const LandingPage: React.FC = () => {
   const { login, register, acceptInvitation } = useAuth();
@@ -44,9 +45,9 @@ export const LandingPage: React.FC = () => {
           setFullName(preview.full_name || "");
         }
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err.message || "Invalid or expired staff invitation link.");
+          setError(getErrorMessage(err, "Invalid or expired staff invitation link."));
         }
       });
     return () => {
@@ -92,8 +93,8 @@ export const LandingPage: React.FC = () => {
       } else {
         await login(email, password);
       }
-    } catch (err: any) {
-      setError(err.message || "Authentication failed. Please verify credentials.");
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, "Authentication failed. Please verify credentials."));
     } finally {
       setLoading(false);
     }

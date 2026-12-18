@@ -4,6 +4,7 @@ import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { AIMessage, AIModeType, AIRuntime } from "../../types";
 import { AiKpiStrip, FormattedAiMarkdown } from "./AiVisuals";
+import { getErrorMessage } from "../../utils/errors";
 
 interface FloatingAiLauncherProps {
   visible: boolean;
@@ -142,9 +143,9 @@ export const FloatingAiLauncher: React.FC<FloatingAiLauncherProps> = ({
         .getAiRuntime()
         .then(setRuntime)
         .catch(() => {});
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (reqSeq !== requestSeqRef.current) return;
-      if (err?.name === "AbortError" || controller.signal.aborted) {
+      if ((err instanceof Error && err.name === "AbortError") || controller.signal.aborted) {
         const partial = streamTextRef.current.trimEnd();
         if (partial) {
           setMessages((prev) => [
@@ -165,7 +166,7 @@ export const FloatingAiLauncher: React.FC<FloatingAiLauncherProps> = ({
           ...tempUser,
           id: Date.now() + 1,
           role: "assistant",
-          content: err.message || "Couldn't reach SmartStock AI right now.",
+          content: getErrorMessage(err, "Couldn't reach SmartStock AI right now."),
         },
       ]);
     } finally {

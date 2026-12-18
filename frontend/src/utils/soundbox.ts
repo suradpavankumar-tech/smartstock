@@ -43,7 +43,9 @@ export function saveSoundboxSettings(settings: SoundboxSettings): void {
 export function playSoundboxChime(volume: number = 1.0): Promise<void> {
   return new Promise((resolve) => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) {
         resolve();
         return;

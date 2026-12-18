@@ -1,9 +1,10 @@
 import hashlib
 from datetime import datetime
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Header, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.config import resolve_environment, settings
 from app.database import get_db
 from app.models.user import User
 from app.models.business import Business, BusinessMembership, StaffInvitation, RoleEnum
@@ -20,7 +21,16 @@ from app.schemas.auth import (
     InvitationPreviewOut,
     InvitationAcceptRequest,
 )
-from app.services.auth_service import hash_password, verify_password, create_access_token, decode_access_token
+from app.services.auth_service import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    issue_refresh_token,
+    revoke_all_user_refresh_tokens,
+    revoke_refresh_token,
+    rotate_refresh_token,
+    verify_password,
+)
 from app.dependencies import get_current_user, oauth2_scheme, record_audit_log
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -39,8 +49,38 @@ def _mask_email(email: str) -> str:
     return f"{masked_local}@{domain}" if domain else masked_local
 
 
+def _set_refresh_cookie(response: Response, raw_token: str) -> None:
+    is_prod = resolve_environment() in ("production", "staging")
+    max_age = settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
+    response.set_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        value=raw_token,
+        max_age=max_age,
+        httponly=True,
+        samesite="lax",
+        secure=is_prod,
+        path="/api/v1/auth",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    is_prod = resolve_environment() in ("production", "staging")
+    response.delete_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        httponly=True,
+        samesite="lax",
+        secure=is_prod,
+        path="/api/v1/auth",
+    )
+
+
 @router.post("/register", response_model=Token)
-def register_owner_and_business(data: UserRegister, db: Session = Depends(get_db)):
+def register_owner_and_business(
+    data: UserRegister,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
     email_lower = data.email.lower().strip()
     clean_phone = data.phone.strip() if data.phone and data.phone.strip() else None
 
@@ -97,6 +137,11 @@ def register_owner_and_business(data: UserRegister, db: Session = Depends(get_db
         is_active=True
     )
     db.add(membership)
+    refresh_raw, _ = issue_refresh_token(
+        db,
+        new_user.id,
+        user_agent=request.headers.get("user-agent"),
+    )
     db.commit()
 
     record_audit_log(
@@ -109,7 +154,7 @@ def register_owner_and_business(data: UserRegister, db: Session = Depends(get_db
         details={"business_name": new_business.name, "owner_email": new_user.email}
     )
 
-    # 5. Issue JWT
+    # 5. Issue JWT + HttpOnly refresh cookie
     token_data = {
         "sub": str(new_user.id),
         "business_id": new_business.id,
@@ -117,6 +162,7 @@ def register_owner_and_business(data: UserRegister, db: Session = Depends(get_db
         "tv": new_user.token_version,
     }
     access_token = create_access_token(token_data)
+    _set_refresh_cookie(response, refresh_raw)
 
     return Token(
         access_token=access_token,
@@ -129,7 +175,12 @@ def register_owner_and_business(data: UserRegister, db: Session = Depends(get_db
 
 
 @router.post("/login", response_model=Token)
-def login_user(data: UserLogin, db: Session = Depends(get_db)):
+def login_user(
+    data: UserLogin,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
     user = db.query(User).filter(User.email == data.email.lower().strip()).first()
     if not user or not verify_password(data.password, user.hashed_password):
         raise HTTPException(
@@ -175,6 +226,13 @@ def login_user(data: UserLogin, db: Session = Depends(get_db)):
         "tv": user.token_version,
     }
     access_token = create_access_token(token_data)
+    refresh_raw, _ = issue_refresh_token(
+        db,
+        user.id,
+        user_agent=request.headers.get("user-agent"),
+    )
+    db.commit()
+    _set_refresh_cookie(response, refresh_raw)
 
     record_audit_log(
         db=db,
@@ -251,6 +309,8 @@ def switch_active_business(
 @router.post("/change-password", response_model=ChangePasswordResponse)
 def change_own_password(
     req: ChangePasswordRequest,
+    request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     x_business_id: Optional[str] = Header(None, alias="X-Business-ID"),
@@ -269,8 +329,15 @@ def change_own_password(
     locked_user = db.query(User).filter(User.id == current_user.id).with_for_update().first()
     locked_user.hashed_password = hash_password(req.new_password)
     locked_user.token_version = (locked_user.token_version or 1) + 1
+    revoke_all_user_refresh_tokens(db, locked_user.id)
+    refresh_raw, _ = issue_refresh_token(
+        db,
+        locked_user.id,
+        user_agent=request.headers.get("user-agent"),
+    )
     db.commit()
     db.refresh(locked_user)
+    _set_refresh_cookie(response, refresh_raw)
 
     memberships = (
         db.query(BusinessMembership)
@@ -347,6 +414,8 @@ def preview_staff_invitation(token: str, db: Session = Depends(get_db)):
 @router.post("/invitations/accept", response_model=Token)
 def accept_staff_invitation(
     req: InvitationAcceptRequest,
+    request: Request,
+    response: Response,
     bearer_token: Optional[str] = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ):
@@ -481,8 +550,14 @@ def accept_staff_invitation(
     inv.status = "ACCEPTED"
     inv.accepted_by_user_id = target_user.id
     inv.accepted_at = datetime.utcnow()
+    refresh_raw, _ = issue_refresh_token(
+        db,
+        target_user.id,
+        user_agent=request.headers.get("user-agent"),
+    )
     db.commit()
     db.refresh(target_user)
+    _set_refresh_cookie(response, refresh_raw)
 
     record_audit_log(
         db=db,
@@ -550,3 +625,85 @@ def get_current_user_profile(
         current_business=current_summary,
         businesses=business_summaries
     )
+
+
+@router.post("/refresh", response_model=Token)
+def refresh_access_token(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    x_business_id: Optional[str] = Header(None, alias="X-Business-ID"),
+):
+    raw_cookie = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    user_id, new_refresh_raw, _row = rotate_refresh_token(
+        db,
+        raw_cookie,
+        user_agent=request.headers.get("user-agent"),
+    )
+
+    user = db.query(User).filter(User.id == user_id, User.is_active == True).first()
+    if not user:
+        revoke_all_user_refresh_tokens(db, user_id)
+        db.commit()
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account is inactive or unavailable",
+        )
+
+    memberships = (
+        db.query(BusinessMembership)
+        .join(Business, Business.id == BusinessMembership.business_id)
+        .filter(
+            BusinessMembership.user_id == user.id,
+            BusinessMembership.is_active == True,
+            Business.is_active == True,
+        )
+        .order_by(BusinessMembership.id.asc())
+        .all()
+    )
+    if not memberships:
+        db.commit()
+        _clear_refresh_cookie(response)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No active shop workspace associated with this account",
+        )
+
+    active_membership = memberships[0]
+    if x_business_id and x_business_id.strip().isdigit():
+        requested = next((m for m in memberships if m.business_id == int(x_business_id.strip())), None)
+        if requested:
+            active_membership = requested
+
+    business = db.query(Business).filter(Business.id == active_membership.business_id).first()
+    db.commit()
+    _set_refresh_cookie(response, new_refresh_raw)
+
+    access_token = create_access_token(
+        {
+            "sub": str(user.id),
+            "business_id": active_membership.business_id,
+            "role": active_membership.role.value,
+            "tv": user.token_version,
+        }
+    )
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user_id=user.id,
+        business_id=active_membership.business_id,
+        role=active_membership.role,
+        business_name=business.name if business else "SmartStock",
+    )
+
+
+@router.post("/logout")
+def logout_session(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    revoke_refresh_token(db, request.cookies.get(settings.REFRESH_COOKIE_NAME))
+    _clear_refresh_cookie(response)
+    return {"message": "Logged out successfully"}

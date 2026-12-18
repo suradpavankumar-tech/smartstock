@@ -145,7 +145,7 @@ export async function translateWithGoogle(rawText: string): Promise<string> {
       // Structure: [[["ಸೂರ್ಯಕಾಂತಿ ಎಣ್ಣೆ", "Sunflower Oil", null, null, 3]], ...]
       if (Array.isArray(data) && Array.isArray(data[0])) {
         const translatedSegments = data[0]
-          .map((segment: any) => (Array.isArray(segment) ? segment[0] : ""))
+          .map((segment: unknown) => (Array.isArray(segment) ? String(segment[0] ?? "") : ""))
           .join("");
 
         if (translatedSegments && translatedSegments.trim()) {
