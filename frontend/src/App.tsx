@@ -28,10 +28,8 @@ const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage").then((m) => ({ 
 const ForecastingPage = lazy(() => import("./pages/ForecastingPage").then((m) => ({ default: m.ForecastingPage })));
 const ReorderPage = lazy(() => import("./pages/ReorderPage").then((m) => ({ default: m.ReorderPage })));
 const StockAgeingPage = lazy(() => import("./pages/StockAgeingPage").then((m) => ({ default: m.StockAgeingPage })));
-const ReconciliationPage = lazy(() => import("./pages/ReconciliationPage").then((m) => ({ default: m.ReconciliationPage })));
 const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((m) => ({ default: m.SimulatorPage })));
 const AgentPage = lazy(() => import("./pages/AgentPage").then((m) => ({ default: m.AgentPage })));
-const AnomaliesPage = lazy(() => import("./pages/AnomaliesPage").then((m) => ({ default: m.AnomaliesPage })));
 const SyncStatusPage = lazy(() => import("./pages/SyncStatusPage").then((m) => ({ default: m.SyncStatusPage })));
 const StaffPage = lazy(() => import("./pages/StaffPage").then((m) => ({ default: m.StaffPage })));
 const AuditPage = lazy(() => import("./pages/AuditPage").then((m) => ({ default: m.AuditPage })));
@@ -52,10 +50,8 @@ const ALLOWED_ROLES_BY_TAB: Record<NavItemKey, string[]> = {
   forecasting: ["OWNER", "MANAGER"],
   reorder: ["OWNER", "MANAGER"],
   "stock-ageing": ["OWNER", "MANAGER"],
-  reconciliation: ["OWNER", "MANAGER"],
   simulator: ["OWNER", "MANAGER"],
   agent: ["OWNER", "MANAGER", "CASHIER"],
-  anomalies: ["OWNER", "MANAGER"],
   sync: ["OWNER", "MANAGER", "CASHIER"],
   staff: ["OWNER"],
   audit: ["OWNER", "MANAGER"],
@@ -230,8 +226,6 @@ const MainLayout: React.FC = () => {
         return <ReorderPage onNavigateTab={(tab) => setCurrentTab(tab as NavItemKey)} />;
       case "stock-ageing":
         return <StockAgeingPage />;
-      case "reconciliation":
-        return <ReconciliationPage />;
       case "simulator":
         return <SimulatorPage onNavigateTab={(tab) => setCurrentTab(tab as NavItemKey)} />;
       case "agent":
@@ -241,8 +235,6 @@ const MainLayout: React.FC = () => {
             externalPromptRequest={aiPromptRequest}
           />
         );
-      case "anomalies":
-        return <AnomaliesPage onNavigateTab={(tab) => setCurrentTab(tab as NavItemKey)} />;
       case "sync":
         return <SyncStatusPage />;
       case "staff":

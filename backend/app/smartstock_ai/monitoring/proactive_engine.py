@@ -313,7 +313,7 @@ def run_proactive_scan(db: Session, business_id: int, force: bool = True, commit
             what_happened=f"Products adjusted >= 3 times in the past 7 days: {top_adj}.",
             why_it_matters="Frequent manual adjustments can indicate counting errors, shrinkage, damage, or unbilled POS movement.",
             supporting_data={"items": [{"product_id": r.product_id, "name": r.name, "adjustments_7d": r.cnt} for r in adj_rows]},
-            recommended_action="Conduct a focused cycle count in Stock Reconciliation and inspect audit logs.",
+            recommended_action="Review manual stock adjustments in Inventory and inspect audit logs.",
             recommended_tab="inventory",
         )
 

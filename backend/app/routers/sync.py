@@ -4,7 +4,6 @@ from datetime import datetime
 
 from app.database import get_db
 from app.models.invoice import Invoice
-from app.models.anomaly import AnomalyAlert, AnomalyStatusEnum
 from app.schemas.sync import SyncPushRequest, SyncPushResponse, SyncItemResult, SyncStatusResponse
 from app.schemas.invoice import InvoiceCreate
 from app.dependencies import get_tenant_context, TenantContext
@@ -17,16 +16,11 @@ def get_sync_status(
     ctx: TenantContext = Depends(get_tenant_context),
     db: Session = Depends(get_db)
 ):
-    pending_anomalies = db.query(AnomalyAlert).filter(
-        AnomalyAlert.business_id == ctx.business.id,
-        AnomalyAlert.status == AnomalyStatusEnum.PENDING_REVIEW
-    ).count()
-
     return SyncStatusResponse(
         server_time=datetime.utcnow(),
         active_business_id=ctx.business.id,
         business_name=ctx.business.name,
-        pending_conflicts_count=pending_anomalies,
+        pending_conflicts_count=0,
         connection_status="ONLINE"
     )
 

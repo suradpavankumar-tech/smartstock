@@ -5,95 +5,10 @@ from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy import case
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from app.models.anomaly import AnomalyAlert, AnomalySeverityEnum, AnomalyStatusEnum
 from app.models.inventory import MovementTypeEnum, StockMovement
 from app.models.product import Product, ProductBatch
-
-
-def _insert_negative_stock_alert(
-    bind,
-    *,
-    business_id: int,
-    product_id: int,
-    description: str,
-) -> None:
-    AlertSession = sessionmaker(bind=bind, autoflush=False, autocommit=False)
-    with AlertSession() as alert_db:
-        alert_db.add(
-            AnomalyAlert(
-                business_id=business_id,
-                alert_type="NEGATIVE_STOCK_ATTEMPT",
-                severity=AnomalySeverityEnum.HIGH,
-                description=description,
-                entity_type="product",
-                entity_id=str(product_id),
-                status=AnomalyStatusEnum.PENDING_REVIEW,
-            )
-        )
-        alert_db.commit()
-
-
-def _persist_or_defer_negative_stock_alert(
-    db: Session,
-    *,
-    business_id: int,
-    product_id: int,
-    description: str,
-    exc: BaseException,
-) -> None:
-    """Persist NEGATIVE_STOCK_ATTEMPT outside the failing transaction.
-
-    On PostgreSQL (or SQLite prior to write lock acquisition), writes directly in an independent session.
-    If SQLite holds an uncommitted outer write lock, attaches payload onto `exc` so callers persist it
-    immediately after `db.rollback()`.
-    """
-    bind = db.get_bind()
-    if bind is None:
-        return
-    try:
-        _insert_negative_stock_alert(
-            bind,
-            business_id=business_id,
-            product_id=product_id,
-            description=description,
-        )
-    except OperationalError:
-        setattr(
-            exc,
-            "_pending_negative_stock_alert",
-            {
-                "business_id": business_id,
-                "product_id": product_id,
-                "description": description,
-            },
-        )
-    except Exception:
-        setattr(
-            exc,
-            "_pending_negative_stock_alert",
-            {
-                "business_id": business_id,
-                "product_id": product_id,
-                "description": description,
-            },
-        )
-
-
-def persist_deferred_anomaly_alert(db: Session, exc: BaseException) -> None:
-    pending = getattr(exc, "_pending_negative_stock_alert", None)
-    if not pending:
-        return
-    setattr(exc, "_pending_negative_stock_alert", None)
-    bind = db.get_bind()
-    if bind is None:
-        return
-    try:
-        _insert_negative_stock_alert(bind, **pending)
-    except Exception:
-        pass
 
 _SQLITE_LOCKS_GUARD = threading.Lock()
 _SQLITE_DB_LOCKS: Dict[str, threading.RLock] = {}
@@ -236,25 +151,13 @@ def record_stock_movement(
 
     new_stock = round(float(product.current_stock) + float(quantity), 4)
     if new_stock < -1e-6 and not allow_negative:
-        desc_text = (
-            f"Attempted to deduct {abs(quantity)} units from {product.name} "
-            f"with current stock {product.current_stock}"
-        )
-        exc = HTTPException(
+        raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Insufficient stock for '{product.name}'. "
                 f"Current: {product.current_stock}, Requested: {abs(quantity)}"
             ),
         )
-        _persist_or_defer_negative_stock_alert(
-            db=db,
-            business_id=business_id,
-            product_id=product.id,
-            description=desc_text,
-            exc=exc,
-        )
-        raise exc
     if new_stock < 0 and not allow_negative:
         new_stock = 0.0
 
@@ -268,28 +171,6 @@ def record_stock_movement(
             product.purchase_cost = round((prev_val + new_val) / total_units, 2)
 
     product.current_stock = new_stock
-
-    if movement_type in (
-        MovementTypeEnum.RECONCILIATION_ADJUSTMENT,
-        MovementTypeEnum.AUDIT_CORRECTION,
-        MovementTypeEnum.DAMAGE_WASTAGE,
-    ):
-        abs_qty = abs(float(quantity))
-        total_val = abs_qty * float(unit_cost)
-        if abs_qty >= 20.0 or total_val >= 2000.0:
-            alert = AnomalyAlert(
-                business_id=business_id,
-                alert_type="LARGE_STOCK_ADJUSTMENT",
-                severity=AnomalySeverityEnum.MEDIUM if total_val < 5000 else AnomalySeverityEnum.HIGH,
-                description=(
-                    f"Large manual stock change for '{product.name}': {quantity} units "
-                    f"(Valued at ₹{total_val:.2f}). Reason: {reason or 'Not specified'}"
-                ),
-                entity_type="stock_movement",
-                entity_id=str(product.id),
-                status=AnomalyStatusEnum.PENDING_REVIEW,
-            )
-            db.add(alert)
 
     movement = StockMovement(
         business_id=business_id,
@@ -511,13 +392,6 @@ def deduct_batches_fefo(
                     f"Current: {available_saleable}, Requested: {quantity_needed}"
                 ),
             )
-        _persist_or_defer_negative_stock_alert(
-            db=db,
-            business_id=business_id,
-            product_id=product.id,
-            description=desc_text,
-            exc=exc,
-        )
         raise exc
 
     allocations: List[Tuple[ProductBatch, float, StockMovement]] = []

@@ -49,7 +49,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-REQUIRED_ALEMBIC_REVISION = "008_decimal_precision_and_refresh_tokens"
+REQUIRED_ALEMBIC_REVISION = "009_remove_reconciliation_and_anomalies"
 REQUIRED_GOVERNANCE_TABLES = (
     "alembic_version",
     "businesses",

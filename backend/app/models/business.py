@@ -47,8 +47,6 @@ class Business(Base):
     stock_movements = relationship("StockMovement", back_populates="business", cascade="all, delete-orphan")
     customers = relationship("Customer", back_populates="business", cascade="all, delete-orphan")
     expenses = relationship("Expense", back_populates="business", cascade="all, delete-orphan")
-    reconciliation_sessions = relationship("StockReconciliationSession", back_populates="business", cascade="all, delete-orphan")
-    anomaly_alerts = relationship("AnomalyAlert", back_populates="business", cascade="all, delete-orphan")
     audit_logs = relationship("AuditLog", back_populates="business", cascade="all, delete-orphan")
 
 class BusinessMembership(Base):

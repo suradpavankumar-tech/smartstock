@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import TenantContext, get_tenant_context, record_audit_log
 from app.models.cash_shift import CashShift
-from app.models.anomaly import AnomalyAlert, AnomalySeverityEnum, AnomalyStatusEnum
 from app.models.customer import CustomerPayment
 from app.models.expense import Expense
 from app.models.invoice import Invoice, InvoiceStatusEnum, PaymentMethodEnum, SalesReturn
@@ -188,16 +187,6 @@ def close_cash_shift(
     shift.variance = variance_dec
     shift.status = "CLOSED"
     shift.closed_at = datetime.utcnow()
-    if abs(variance_dec) >= Decimal("0.01"):
-        db.add(AnomalyAlert(
-            business_id=ctx.business.id,
-            alert_type="CASH_DRAWER_VARIANCE",
-            severity=AnomalySeverityEnum.HIGH if abs(variance_dec) >= Decimal("500") else AnomalySeverityEnum.MEDIUM,
-            description=f"Cash shift {shift.id} closed with a variance of ₹{as_float(variance_dec):.2f} (expected ₹{as_float(expected_dec):.2f}, counted ₹{as_float(counted_dec):.2f}).",
-            entity_type="cash_shift",
-            entity_id=str(shift.id),
-            status=AnomalyStatusEnum.PENDING_REVIEW,
-        ))
     db.commit()
     db.refresh(shift)
     record_audit_log(

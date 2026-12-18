@@ -359,62 +359,6 @@ def test_business_assistant_and_simulator(client: TestClient):
     assert "assumptions" in sim_data
 
 
-def test_reconciliation_workflow(client: TestClient):
-    resp = client.post("/api/v1/auth/register", json={
-        "email": "recon_test@smartstock.in",
-        "password": "Password123!",
-        "full_name": "Audit Manager",
-        "business_name": "Recon Mart",
-        "city": "Haveri"
-    })
-    token = resp.json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
-
-    # Create product with 50 units
-    prod_resp = client.post("/api/v1/products/", headers=headers, json={
-        "name": "Toor Dal 1kg",
-        "purchase_cost": 110.0,
-        "selling_price": 140.0,
-        "initial_stock": 50.0
-    })
-    prod_id = prod_resp.json()["id"]
-
-    # Start reconciliation session
-    sess_resp = client.post("/api/v1/reconciliation/sessions", headers=headers, json={"notes": "Monthly physical audit"})
-    assert sess_resp.status_code == 200
-    sess_id = sess_resp.json()["id"]
-
-    # Record physical count: 47 units counted (3 units shortage / damaged)
-    count_resp = client.post(
-        f"/api/v1/reconciliation/sessions/{sess_id}/count",
-        headers=headers,
-        json={
-            "product_id": prod_id,
-            "counted_quantity": 47.0,
-            "reason_code": "DAMAGED",
-            "notes": "Moisture damage found during audit"
-        }
-    )
-    assert count_resp.status_code == 200
-    item_data = count_resp.json()
-    assert item_data["expected_quantity"] == 50.0
-    assert item_data["counted_quantity"] == 47.0
-    assert item_data["variance_quantity"] == -3.0
-    assert item_data["variance_value"] == -330.0  # -3 * 110
-
-    # Stock before approval is still 50
-    p_before = client.get(f"/api/v1/products/{prod_id}", headers=headers).json()
-    assert p_before["current_stock"] == 50.0
-
-    # Approve reconciliation
-    appr_resp = client.post(f"/api/v1/reconciliation/sessions/{sess_id}/approve", headers=headers)
-    assert appr_resp.status_code == 200
-    assert appr_resp.json()["status"] == "COMPLETED"
-
-    # Stock after approval is adjusted to 47
-    p_after = client.get(f"/api/v1/products/{prod_id}", headers=headers).json()
-    assert p_after["current_stock"] == 47.0
-
 def test_financial_analytics_reconciliation(client: TestClient):
     resp = client.post("/api/v1/auth/register", json={
         "email": "finance_test@smartstock.in",

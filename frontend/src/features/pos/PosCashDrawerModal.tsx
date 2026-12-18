@@ -155,7 +155,7 @@ export const PosCashDrawerModal: React.FC<PosCashDrawerModalProps> = ({
                   {Math.abs(parseFloat(countedCashInput) - currentShift.expected_cash) >= 500 && (
                     <div className="text-[10px] text-[#FB7185] font-semibold flex items-center gap-1 pt-0.5">
                       <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span>Variance ≥ ₹500 triggers an automated audit anomaly alert.</span>
+                      <span>Variance ≥ ₹500 is recorded in the shift audit log.</span>
                     </div>
                   )}
                 </div>

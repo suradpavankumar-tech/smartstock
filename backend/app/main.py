@@ -28,12 +28,10 @@ from app.routers import (
     analytics,
     forecasting,
     recommendations,
-    reconciliation,
     simulator,
     assistant,
     agent,
     ai_ultra,
-    anomalies,
     sync,
     audit,
     cash_drawer,
@@ -152,12 +150,10 @@ app.include_router(expenses.router, prefix=prefix)
 app.include_router(analytics.router, prefix=prefix)
 app.include_router(forecasting.router, prefix=prefix)
 app.include_router(recommendations.router, prefix=prefix)
-app.include_router(reconciliation.router, prefix=prefix)
 app.include_router(simulator.router, prefix=prefix)
 app.include_router(assistant.router, prefix=prefix)
 app.include_router(agent.router, prefix=prefix)
 app.include_router(ai_ultra.router, prefix=prefix)
-app.include_router(anomalies.router, prefix=prefix)
 app.include_router(sync.router, prefix=prefix)
 app.include_router(audit.router, prefix=prefix)
 app.include_router(cash_drawer.router, prefix=prefix)

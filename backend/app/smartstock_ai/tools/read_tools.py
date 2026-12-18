@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.dependencies import TenantContext
 from app.models.ai import AIAlert
-from app.models.anomaly import AnomalyAlert, AnomalyStatusEnum
+
 from app.models.audit import AuditLog
 from app.models.cash_shift import CashShift
 from app.models.customer import Customer
@@ -902,13 +902,6 @@ def tool_what_if_scenario(
 
 def tool_audit_and_anomalies(db: Session, ctx: TenantContext) -> Dict[str, Any]:
     bid = ctx.business.id
-    open_anomalies = (
-        db.query(AnomalyAlert)
-        .filter(AnomalyAlert.business_id == bid, AnomalyAlert.status == AnomalyStatusEnum.PENDING_REVIEW)
-        .order_by(desc(AnomalyAlert.created_at))
-        .limit(10)
-        .all()
-    )
     active_ai_alerts = (
         db.query(AIAlert)
         .filter(AIAlert.business_id == bid, AIAlert.status == "ACTIVE")
@@ -924,16 +917,7 @@ def tool_audit_and_anomalies(db: Session, ctx: TenantContext) -> Dict[str, Any]:
         .all()
     )
     return {
-        "pending_system_anomalies": [
-            {
-                "id": a.id,
-                "type": a.alert_type,
-                "severity": a.severity.value if hasattr(a.severity, "value") else str(a.severity),
-                "description": a.description,
-                "created_at": a.created_at.strftime("%Y-%m-%d %H:%M"),
-            }
-            for a in open_anomalies
-        ],
+        "pending_system_anomalies": [],
         "active_ai_alerts": [
             {
                 "id": a.id,

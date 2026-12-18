@@ -2,7 +2,7 @@ import React from "react";
 import {
   LayoutDashboard, ShoppingCart, Package, Layers, ClipboardList,
   Truck, Users, Receipt, BookOpen, Wallet, BarChart3,
-  TrendingUp, Clock, CheckSquare, Sliders, ShieldAlert,
+  TrendingUp, Clock, Sliders,
   AlertCircle, Bot, UserCheck, Shield, RefreshCw, Settings, LogOut
 } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
@@ -23,10 +23,8 @@ export type NavItemKey =
   | "forecasting"
   | "reorder"
   | "stock-ageing"
-  | "reconciliation"
   | "simulator"
   | "agent"
-  | "anomalies"
   | "sync"
   | "staff"
   | "audit"
@@ -77,9 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { key: "forecasting" as NavItemKey, label: t("navForecasting") || "Demand Forecast", icon: TrendingUp, roles: ["OWNER", "MANAGER"] },
         { key: "reorder" as NavItemKey, label: t("navReorder"), icon: AlertCircle, roles: ["OWNER", "MANAGER"] },
         { key: "stock-ageing" as NavItemKey, label: t("navStockAgeing") || "Stock Ageing", icon: Clock, roles: ["OWNER", "MANAGER"] },
-        { key: "reconciliation" as NavItemKey, label: t("navReconciliation") || "Stock Audit", icon: CheckSquare, roles: ["OWNER", "MANAGER"] },
         { key: "simulator" as NavItemKey, label: t("navSimulator") || "Price Simulator", icon: Sliders, roles: ["OWNER", "MANAGER"] },
-        { key: "anomalies" as NavItemKey, label: t("navAnomalies") || "Risk & Anomalies", icon: ShieldAlert, roles: ["OWNER", "MANAGER"] },
         { key: "agent" as NavItemKey, label: t("navAgent"), icon: Bot, roles: ["OWNER", "MANAGER", "CASHIER"], badge: "AI" },
       ],
     },

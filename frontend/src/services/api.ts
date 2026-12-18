@@ -3,8 +3,8 @@ import {
   Invoice, SalesReturn, SalesReturnCreateRequest, Supplier, PurchaseOrder, Customer, CustomerPayment, Expense, FinancialSummary,
   DailySalesPoint, ProductPerformancePoint, CategoryPerformancePoint,
   StockAgeingReport, ProductForecastReport, ForecastItemDetail,
-  ReorderRecommendation, ReconciliationSession, ReconciliationItem,
-  AnomalyAlert, AuditLog, AuditSummary, AssistantResponse, CashShift,
+  ReorderRecommendation,
+  AuditLog, AuditSummary, AssistantResponse, CashShift,
   Gstr1ReportOut, Gstr3bReportOut, AgentCapabilities, AgentChatResponse, AgentChatTurn,
   AIModeType, AILanguageType, AIRuntime, AIConversation, AIMessage,
   AIChatResponse, AIApproval, AIAlert, AIBriefing, AIDocument,
@@ -648,33 +648,6 @@ class ApiService {
     });
   }
 
-  // --- Reconciliation ---
-  async getReconciliationSessions(): Promise<ReconciliationSession[]> {
-    return this.request("/reconciliation/sessions");
-  }
-
-  async startReconciliationSession(notes?: string): Promise<ReconciliationSession> {
-    return this.request("/reconciliation/sessions", {
-      method: "POST",
-      body: JSON.stringify({ notes }),
-    });
-  }
-
-  async getReconciliationDetail(sessionId: number): Promise<{ session: ReconciliationSession; items: ReconciliationItem[] }> {
-    return this.request(`/reconciliation/sessions/${sessionId}`);
-  }
-
-  async recordReconciliationCount(sessionId: number, data: { product_id: number; counted_quantity: number; reason_code?: string; notes?: string }): Promise<ReconciliationItem> {
-    return this.request(`/reconciliation/sessions/${sessionId}/count`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  }
-
-  async approveReconciliationSession(sessionId: number): Promise<ReconciliationSession> {
-    return this.request(`/reconciliation/sessions/${sessionId}/approve`, { method: "POST" });
-  }
-
   // --- Business Scenario Simulator ---
   async simulateDelay(delayDays: number = 5): Promise<DelaySimulationResult> {
     return this.request(`/simulator/delay?delay_days=${delayDays}`);
@@ -991,18 +964,6 @@ class ApiService {
 
   async getAiObservability(): Promise<AIObservability> {
     return this.request("/ai/observability");
-  }
-
-  // --- Anomalies ---
-  async getAnomalies(): Promise<AnomalyAlert[]> {
-    return this.request("/anomalies/");
-  }
-
-  async resolveAnomaly(alertId: number, status: string, notes: string): Promise<AnomalyAlert> {
-    return this.request(`/anomalies/${alertId}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ status, resolution_notes: notes }),
-    });
   }
 
   // --- Offline Sync & Audit ---

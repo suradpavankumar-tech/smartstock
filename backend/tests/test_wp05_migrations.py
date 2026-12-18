@@ -35,8 +35,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_VERSIONS_DIR = BACKEND_DIR / "alembic" / "versions"
 V1_RECONCILE_PATH = BACKEND_DIR / "alembic" / "helpers" / "v1_reconcile.py"
 EXPECTED_V1_RECONCILE_SHA256 = "3e0559ed8627b8233010b34ea0f1d19e93495d13a9b02d9fde84f8acaaa69c64"
-HEAD_REVISION = "008_decimal_precision_and_refresh_tokens"
-EXPECTED_ORM_TABLE_COUNT = 40
+HEAD_REVISION = "009_remove_reconciliation_and_anomalies"
+EXPECTED_ORM_TABLE_COUNT = 37
 
 
 def _sqlite_url(db_path: Path) -> str:
@@ -194,7 +194,7 @@ def test_prohibited_downgrades_blocked_pre_execution_and_preserve_data(tmp_path:
     prohibited_from_head = [
         ("downgrade", "000_core_erp_baseline"),
         ("downgrade", "base"),
-        ("downgrade", "-8"),
+        ("downgrade", "-9"),
         ("downgrade", f"{HEAD_REVISION}:000_core_erp_baseline", "--sql"),
         ("downgrade", f"{HEAD_REVISION}:base", "--sql"),
     ]

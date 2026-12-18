@@ -652,47 +652,14 @@ def test_wp01_d7_sales_return_idempotency_sequential_and_concurrent(client: Test
 def test_wp01_d9_transaction_rollback_failure_injection_and_session_recovery(client: TestClient, db_session, monkeypatch):
     headers, bid = _auth_headers(client, "wp01_d9@smartstock.in", "WP01 D9 Store")
 
-    # Part A: Reconciliation failure injection (item 1 valid variance, item 2 fails expired check)
+    # Create p1 for multi-item invoice failure injection test
     p1 = client.post(
         "/api/v1/products/",
         headers=headers,
         json={"name": "Salt 1kg", "selling_price": 20.0, "purchase_cost": 12.0, "initial_stock": 10.0},
     ).json()
-    p2 = client.post(
-        "/api/v1/products/",
-        headers=headers,
-        json={
-            "name": "Expired Yogurt",
-            "selling_price": 30.0,
-            "purchase_cost": 20.0,
-            "initial_stock": 5.0,
-            "batch_number": "YOG-OLD",
-            "expiry_date": str(date.today() - timedelta(days=1)),
-        },
-    ).json()
 
-    sess = client.post("/api/v1/reconciliation/sessions", headers=headers, json={"notes": "Rollback test"}).json()
-    client.post(
-        f"/api/v1/reconciliation/sessions/{sess['id']}/count",
-        headers=headers,
-        json={"product_id": p1["id"], "counted_quantity": 7.0, "reason_code": "COUNT_DIFF"},
-    )
-    client.post(
-        f"/api/v1/reconciliation/sessions/{sess['id']}/count",
-        headers=headers,
-        json={"product_id": p2["id"], "counted_quantity": 2.0, "reason_code": "AUDIT"},
-    )
-
-    fail_appr = client.post(f"/api/v1/reconciliation/sessions/{sess['id']}/approve", headers=headers)
-    assert fail_appr.status_code == 400
-    # Verify Item 1 was completely rolled back (still 10.0) & shared session still healthy
-    assert _assert_batch_aggregate_invariant(db_session, bid, p1["id"]) == 10.0
-    assert _assert_batch_aggregate_invariant(db_session, bid, p2["id"]) == 5.0
-    sess_detail = client.get(f"/api/v1/reconciliation/sessions/{sess['id']}", headers=headers)
-    assert sess_detail.status_code == 200
-    assert sess_detail.json()["session"]["status"] == "IN_PROGRESS"
-
-    # Part B: Multi-item create_sale_invoice mid-operation failure injection after Item 1 deducted
+    # Multi-item create_sale_invoice mid-operation failure injection after Item 1 deducted
     import app.services.billing_service as billing_mod
 
     orig_deduct = billing_mod.deduct_batches_fefo

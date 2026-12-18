@@ -7,10 +7,6 @@ export type InvoiceStatus = "COMPLETED" | "CANCELLED" | "REFUNDED";
 
 export type POStatus = "DRAFT" | "ORDERED" | "PARTIALLY_RECEIVED" | "COMPLETED" | "CANCELLED";
 
-export type AnomalySeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-
-export type AnomalyStatus = "PENDING_REVIEW" | "RESOLVED" | "DISMISSED";
-
 export interface User {
   id: number;
   email: string;
@@ -511,51 +507,6 @@ export interface ReorderRecommendation {
   needs_reorder: boolean;
   reason: string;
   is_forecast_backed: boolean;
-}
-
-export interface ReconciliationItem {
-  id: number;
-  product_id: number;
-  product_name: string;
-  sku?: string;
-  barcode?: string;
-  unit: string;
-  expected_quantity: number;
-  counted_quantity: number;
-  variance_quantity: number;
-  unit_cost: number;
-  variance_value: number;
-  reason_code?: string;
-  adjustment_applied: boolean;
-  notes?: string;
-}
-
-export interface ReconciliationSession {
-  id: number;
-  business_id: number;
-  session_code: string;
-  status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-  notes?: string;
-  started_at: string;
-  completed_at?: string;
-  created_by_name?: string;
-  total_items_counted?: number;
-  total_variance_value?: number;
-}
-
-export interface AnomalyAlert {
-  id: number;
-  business_id: number;
-  alert_type: string;
-  severity: AnomalySeverity;
-  description: string;
-  entity_type?: string;
-  entity_id?: string;
-  status: AnomalyStatus;
-  resolution_notes?: string;
-  created_at: string;
-  reviewed_at?: string;
-  reviewed_by_name?: string;
 }
 
 export interface AuditLog {

@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.utils.money import HUNDRED, ZERO_MONEY, ZERO_QTY, as_float, money, qty, to_decimal
 
-from app.models.anomaly import AnomalyAlert, AnomalySeverityEnum, AnomalyStatusEnum
 from app.models.audit import AuditLog
 from app.models.business import TaxModeEnum
 from app.models.customer import Customer, CustomerPayment, CustomerPaymentAllocation
@@ -28,12 +27,10 @@ from app.models.product import Product
 from app.schemas.invoice import InvoiceCreate, SalesReturnCreate
 from app.services.promo_service import validate_and_compute_promo_discount
 from app.services.inventory_service import (
-    _persist_or_defer_negative_stock_alert,
     add_batch_stock,
     deduct_batches_fefo,
     ensure_opening_batch_consistency,
     get_stock_breakdown_map,
-    persist_deferred_anomaly_alert,
     sqlite_write_guard,
 )
 
@@ -116,9 +113,8 @@ def create_sale_invoice(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Invoice numbering conflict detected; please retry",
                 )
-            except Exception as exc:
+            except Exception:
                 db.rollback()
-                persist_deferred_anomaly_alert(db, exc)
                 raise
 
 
@@ -206,16 +202,6 @@ def _create_sale_invoice_once(
                                 f"Current: {product.current_stock}, Requested: {as_float(total_req_qty, 3)}"
                             ),
                         )
-                    _persist_or_defer_negative_stock_alert(
-                        db=db,
-                        business_id=business_id,
-                        product_id=product.id,
-                        description=(
-                            f"Attempted to sell {as_float(total_req_qty, 3)} units of {product.name} with "
-                            f"saleable stock {saleable_qty} (expired: {expired_qty})"
-                        ),
-                        exc=exc,
-                    )
                     raise exc
 
             # 3. Validate & compute invoice totals (allocating invoice-level discount before GST)
@@ -380,19 +366,6 @@ def _create_sale_invoice_once(
             final_total = max(ZERO_MONEY, money(final_total))
             cgst = money(total_tax / Decimal("2"))
             sgst = money(total_tax - cgst)
-
-            if subtotal > ZERO_MONEY and (total_discount / subtotal) > Decimal("0.25"):
-                discount_percent = (total_discount / subtotal) * HUNDRED
-                db.add(
-                    AnomalyAlert(
-                        business_id=business_id,
-                        alert_type="EXCESSIVE_DISCOUNT",
-                        severity=AnomalySeverityEnum.MEDIUM,
-                        description=f"High discount rate of {float(discount_percent):.1f}% applied on invoice subtotal ₹{as_float(subtotal):.2f}",
-                        entity_type="invoice",
-                        status=AnomalyStatusEnum.PENDING_REVIEW,
-                    )
-                )
 
             # 5. Update Khata credit balance & award loyalty points (1 point per ₹100 net total)
             loyalty_points_earned = ZERO_MONEY
@@ -762,34 +735,6 @@ def cancel_sale_invoice(
                 if used_promo:
                     used_promo.times_used = max(0, int(used_promo.times_used or 0) - 1)
 
-            # Check repeated cancellations today via AuditLog timestamp (plus this cancellation = +1)
-            today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-            prior_cancels_today = (
-                db.query(AuditLog)
-                .filter(
-                    AuditLog.business_id == business_id,
-                    AuditLog.action == "CANCEL_INVOICE",
-                    AuditLog.created_at >= today_start,
-                )
-                .count()
-            )
-            total_cancels_today = prior_cancels_today + 1
-            if total_cancels_today >= 3:
-                db.add(
-                    AnomalyAlert(
-                        business_id=business_id,
-                        alert_type="REPEATED_CANCELLATION",
-                        severity=AnomalySeverityEnum.HIGH,
-                        description=(
-                            f"Multiple invoices ({total_cancels_today}) have been cancelled today. "
-                            "Review cashier activity."
-                        ),
-                        entity_type="invoice",
-                        entity_id=invoice.invoice_number,
-                        status=AnomalyStatusEnum.PENDING_REVIEW,
-                    )
-                )
-
             db.commit()
             db.refresh(invoice)
             return invoice
@@ -867,9 +812,8 @@ def create_sales_return(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Sales return numbering conflict detected; please retry",
                 )
-            except Exception as exc:
+            except Exception:
                 db.rollback()
-                persist_deferred_anomaly_alert(db, exc)
                 raise
 
 

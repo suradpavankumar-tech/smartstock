@@ -5,7 +5,6 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app.models.anomaly import AnomalyAlert
 from app.models.customer import Customer
 from app.models.invoice import Invoice
 from app.models.product import Product
@@ -135,10 +134,8 @@ def test_cashier_and_unknown_role_rbac_boundaries(client: TestClient):
     forbidden_gets = [
         "/api/v1/analytics/summary",
         "/api/v1/analytics/gstr1-report",
-        "/api/v1/anomalies/",
         "/api/v1/expenses/",
         "/api/v1/purchases/orders",
-        "/api/v1/reconciliation/sessions",
         "/api/v1/ai/briefing",
         "/api/v1/ai/memories",
         "/api/v1/ai/alerts",
@@ -401,7 +398,7 @@ def test_ai_edit_whitelist_and_document_zip_bomb_and_service_guards(client: Test
     bad_date = client.get("/api/v1/invoices/?date_from=not-a-date", headers=h)
     assert bad_date.status_code == 400
 
-    # Negative stock attempt persists NEGATIVE_STOCK_ATTEMPT anomaly alert across invoice rollback
+    # Negative stock attempt is rejected cleanly with 400 and rolls back without changing stock
     fail_sale = client.post(
         "/api/v1/invoices/",
         headers=h,
@@ -411,13 +408,3 @@ def test_ai_edit_whitelist_and_document_zip_bomb_and_service_guards(client: Test
         },
     )
     assert fail_sale.status_code == 400
-    db_session.expire_all()
-    alerts = (
-        db_session.query(AnomalyAlert)
-        .filter(
-            AnomalyAlert.business_id == reg["business_id"],
-            AnomalyAlert.alert_type == "NEGATIVE_STOCK_ATTEMPT",
-        )
-        .all()
-    )
-    assert len(alerts) == 1
