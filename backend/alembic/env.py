@@ -2,7 +2,8 @@ from logging.config import fileConfig
 
 import alembic as alembic_pkg
 from alembic import context, util
-from sqlalchemy import create_engine, event, pool
+import sqlalchemy as sa
+from sqlalchemy import create_engine, event, inspect, pool
 
 from app.config import normalize_database_url, resolve_migration_database_url
 from app.database import Base
@@ -140,6 +141,36 @@ def _run_sqlite_post_commit_checks(connection) -> None:
         cursor.close()
 
 
+def _ensure_version_column_capacity(connection=None, min_length: int = 64) -> None:
+    """Ensure alembic_version.version_num supports >32-char revision IDs on PostgreSQL."""
+    mc = context.get_context()
+    version_col = mc._version.c.get("version_num")
+    if version_col is not None and isinstance(version_col.type, sa.String):
+        curr_len = getattr(version_col.type, "length", None)
+        if curr_len is not None and curr_len < min_length:
+            version_col.type = sa.String(min_length)
+
+    if connection is None or connection.dialect.name != "postgresql":
+        return
+
+    insp = inspect(connection)
+    if not insp.has_table(mc.version_table, schema=mc.version_table_schema):
+        return
+
+    cols = insp.get_columns(mc.version_table, schema=mc.version_table_schema)
+    ver_info = next((c for c in cols if c.get("name") == "version_num"), None)
+    curr_db_len = getattr(ver_info.get("type"), "length", None) if ver_info else None
+    if curr_db_len is not None and curr_db_len < min_length:
+        tbl_ref = (
+            f'"{mc.version_table_schema}"."{mc.version_table}"'
+            if mc.version_table_schema
+            else f'"{mc.version_table}"'
+        )
+        connection.exec_driver_sql(
+            f"ALTER TABLE {tbl_ref} ALTER COLUMN version_num TYPE VARCHAR({int(min_length)})"
+        )
+
+
 def run_migrations_offline() -> None:
     url = _get_target_url()
     is_sqlite = url.startswith("sqlite")
@@ -154,6 +185,7 @@ def run_migrations_offline() -> None:
     )
     _assert_downgrade_floor_safe(connection=None)
     with context.begin_transaction():
+        _ensure_version_column_capacity(connection=None)
         context.run_migrations()
 
 
@@ -175,6 +207,7 @@ def run_migrations_online() -> None:
             )
             _assert_downgrade_floor_safe(connection=connection)
             with context.begin_transaction():
+                _ensure_version_column_capacity(connection=connection)
                 context.run_migrations()
             if is_sqlite:
                 _run_sqlite_post_commit_checks(connection)
