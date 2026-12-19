@@ -19,8 +19,9 @@ import {
   AlertCircle,
   FileSpreadsheet,
   Receipt,
-  ShieldCheck,
   TrendingUp,
+  Wallet,
+  Package,
 } from "lucide-react";
 import { Gstr1ExportModal } from "../components/common/Gstr1ExportModal";
 import { FinancialHealthBanner } from "../features/analytics/FinancialHealthBanner";
@@ -28,6 +29,7 @@ import { PnLWaterfallAndCashCard } from "../features/analytics/PnLWaterfallAndCa
 import { GmroiQuadrantTable } from "../features/analytics/GmroiQuadrantTable";
 
 type TimeRangeOption = "7D" | "14D" | "30D" | "THIS_MONTH" | "ALL";
+type AnalyticsTab = "OVERVIEW" | "CASH" | "PRODUCTS";
 
 const toLocalISODate = (dateObj: Date): string => {
   const y = dateObj.getFullYear();
@@ -73,6 +75,7 @@ export const AnalyticsPage: React.FC = () => {
   const [business, setBusiness] = useState<Business | null>(null);
 
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("30D");
+  const [activeTab, setActiveTab] = useState<AnalyticsTab>("OVERVIEW");
   const [chartMode, setChartMode] = useState<"BOTH" | "SALES" | "PROFIT">("BOTH");
 
   const computeDateRange = (
@@ -206,20 +209,20 @@ export const AnalyticsPage: React.FC = () => {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-mono text-[#6EE7B7] tracking-wider uppercase font-semibold">
-                  {isKn ? "ಆರ್ಥಿಕ ವಿಶ್ಲೇಷಣೆ ಮತ್ತು ಲಾಭದ ಲೆಕ್ಕ" : "Financial Analytics & P&L"}
+                  {isKn ? "ಆರ್ಥಿಕ ವಿಶ್ಲೇಷಣೆ ಮತ್ತು ಲಾಭ" : "Financial Analytics"}
                 </span>
                 {summary && (
                   <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.1] text-[#A1AEBB] tabular-nums">
                     {timeRange === "ALL"
-                      ? `All Time → ${formatDateLocalized(summary.end_date)}`
+                      ? `${isKn ? "ಎಲ್ಲಾ ಅವಧಿ" : "All Time"} → ${formatDateLocalized(summary.end_date)}`
                       : `${summary.start_date} → ${summary.end_date}`}
                   </span>
                 )}
               </div>
               <p className="text-[11.5px] text-[#A1AEBB] truncate mt-0.5">
                 {isKn
-                  ? "ಮಾರಾಟ ಆದಾಯ, ಖರೀದಿ ವೆಚ್ಚ (COGS), ನಿರ್ವಹಣಾ ವೆಚ್ಚಗಳು ಮತ್ತು ಜಿಎಸ್‌ಟಿ ವರದಿಗಳು"
-                  : "Audited trading margin waterfall, COGS basis, inventory capital & GST filing readiness"}
+                  ? "ಮಾರಾಟ, ವೆಚ್ಚ, ನಿವ್ವಳ ಲಾಭ, ನಗದು ಮತ್ತು ಜಿಎಸ್‌ಟಿ ವರದಿಗಳು"
+                  : "Sales, item costs, shop expenses, net profit & GST exports"}
               </p>
             </div>
           </div>
@@ -320,429 +323,209 @@ export const AnalyticsPage: React.FC = () => {
           </div>
         ) : (
           <div className="relative z-10">
-            {/* 2. Primary P&L Architectural KPI Strip (4 Hairline Columns) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
-              {/* Col 1: Net Revenue */}
-              <div
-                className="px-5 sm:px-6 py-4 flex flex-col justify-between"
-                title="Net Revenue = Gross billings minus customer discounts and product returns."
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ನಿವ್ವಳ ಮಾರಾಟ" : "Net Revenue"}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A1AEBB] tabular-nums whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#7DD3FC]" />
-                    {summary.total_invoices_count} {summary.total_invoices_count === 1 ? "bill" : "bills"}
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 mt-2">
-                  <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums">
-                    {formatMoney(summary.net_sales)}
-                  </div>
-                  {renderDeltaBadge(intelligence?.revenue_delta)}
-                </div>
-                <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-                  <span>Gross: {formatMoney(summary.gross_sales)}</span>
-                  <span>AOV {formatMoney(summary.average_order_value)}</span>
-                </div>
-              </div>
-
-              {/* Col 2: Cost of Goods Sold */}
-              <div
-                className="px-5 sm:px-6 py-4 flex flex-col justify-between"
-                title="Weighted average wholesale purchase cost of products sold."
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ಖರೀದಿ ವೆಚ್ಚ (COGS)" : "Cost of Goods (COGS)"}
-                  </span>
-                  <span className="text-[11px] font-medium text-[#FBBF24] tabular-nums whitespace-nowrap">
-                    {cogsRatioPct.toFixed(1)}% ratio
-                  </span>
-                </div>
-                <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-                  {formatMoney(summary.cost_of_goods_sold)}
-                </div>
-                <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
-                  <span>Weighted Average Cost</span>
-                  <span className="text-[#FBBF24]/90 font-medium">Direct Cost</span>
-                </div>
-              </div>
-
-              {/* Col 3: Gross Trading Profit */}
-              <div
-                className="px-5 sm:px-6 py-4 flex flex-col justify-between"
-                title="Trading margin: Net Sales minus Cost of Goods Sold."
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ಒಟ್ಟು ಲಾಭ" : "Gross Profit"}
-                  </span>
-                  <span
-                    className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                      summary.gross_profit >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"
+            {/* 2. Clean 3-Tab Navigation */}
+            <div className="flex items-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2.5 border-b border-white/[0.08] bg-[#080B10]/30 overflow-x-auto">
+              {(
+                [
+                  {
+                    key: "OVERVIEW" as const,
+                    icon: TrendingUp,
+                    label: isKn ? "ಲಾಭ ಮತ್ತು ಮಾರಾಟ" : "Profit & Sales",
+                  },
+                  {
+                    key: "CASH" as const,
+                    icon: Wallet,
+                    label: isKn ? "ನಗದು ಮತ್ತು ಖಾತಾ" : "Cash & Khata",
+                  },
+                  {
+                    key: "PRODUCTS" as const,
+                    icon: Package,
+                    label: isKn ? "ವಸ್ತುಗಳ ಲಾಭ (GMROI)" : "Product Profit (GMROI)",
+                  },
+                ]
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                      isActive
+                        ? "bg-[#6EE7B7]/15 text-[#6EE7B7] border border-[#6EE7B7]/35 shadow-sm"
+                        : "text-[#A1AEBB] hover:text-[#F8FAFC] hover:bg-white/[0.04] border border-transparent"
                     }`}
                   >
-                    {summary.gross_margin_percent.toFixed(1)}% margin
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 mt-2">
-                  <div
-                    className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums ${
-                      summary.gross_profit >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"
-                    }`}
-                  >
-                    {summary.gross_profit >= 0 ? "+" : ""}
-                    {formatMoney(summary.gross_profit)}
-                  </div>
-                  {renderDeltaBadge(intelligence?.gross_profit_delta)}
-                </div>
-                <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
-                  <span>Pre-overhead gain</span>
-                  <span className="text-[#7DD3FC]/90 font-medium">Trading Margin</span>
-                </div>
-              </div>
-
-              {/* Col 4: Net Operating Profit */}
-              <div
-                className="px-5 sm:px-6 py-4 flex flex-col justify-between"
-                title="True bottom-line earnings after deducting all operating costs."
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ನಿವ್ವಳ ಲಾಭ" : "Operating Profit"}
-                  </span>
-                  <span
-                    className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                      summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
-                    }`}
-                  >
-                    {operatingMarginPct.toFixed(1)}% net
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 mt-2">
-                  <div
-                    className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums ${
-                      summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
-                    }`}
-                  >
-                    {summary.operating_profit >= 0 ? "+" : ""}
-                    {formatMoney(summary.operating_profit)}
-                  </div>
-                  {renderDeltaBadge(intelligence?.operating_profit_delta)}
-                </div>
-                <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-                  <span>Overheads: {formatMoney(summary.operating_expenses)}</span>
-                  <span
-                    className={
-                      summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
-                    }
-                  >
-                    {summary.operating_profit >= 0 ? "Surplus" : "Deficit"}
-                  </span>
-                </div>
-              </div>
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* 3. Secondary Store Health & Capital Telemetry Strip (Compact Rule) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] border-b border-white/[0.08] bg-[#080B10]/25">
-              <div className="px-5 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.09em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ದಾಸ್ತಾನು ಮೌಲ್ಯ" : "Inventory Capital"}
-                  </div>
-                  <div className="text-sm font-bold text-[#F8FAFC] tabular-nums mt-0.5 whitespace-nowrap">
-                    {formatMoney(summary.inventory_valuation)}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-[11px] font-mono text-[#A78BFA] font-semibold tabular-nums whitespace-nowrap">
-                    {summary.total_stock_units.toLocaleString("en-IN", { maximumFractionDigits: 0 })} units
-                  </div>
-                  <div className="text-[10px] text-[#A1AEBB]/75 whitespace-nowrap">On shelves</div>
-                </div>
-              </div>
-
-              <div className="px-5 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.09em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ಸರಾಸರಿ ಬಿಲ್ ಮೊತ್ತ" : "Avg Basket (AOV)"}
-                  </div>
-                  <div className="text-sm font-bold text-[#F8FAFC] tabular-nums mt-0.5 whitespace-nowrap">
-                    {formatMoney(summary.average_order_value)}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-[11px] font-mono text-[#7DD3FC] font-semibold tabular-nums whitespace-nowrap">
-                    {summary.total_invoices_count} orders
-                  </div>
-                  <div className="text-[10px] text-[#A1AEBB]/75 whitespace-nowrap">Per checkout</div>
-                </div>
-              </div>
-
-              <div className="px-5 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.09em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ಮರುಆದೇಶ ಎಚ್ಚರಿಕೆ" : "Low Stock Alerts"}
-                  </div>
-                  <div
-                    className={`text-sm font-bold tabular-nums mt-0.5 whitespace-nowrap ${
-                      summary.low_stock_products_count > 0 ? "text-[#FBBF24]" : "text-[#6EE7B7]"
-                    }`}
-                  >
-                    {summary.low_stock_products_count}{" "}
-                    {summary.low_stock_products_count === 1 ? "SKU" : "SKUs"}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div
-                    className={`text-[10.5px] font-semibold whitespace-nowrap ${
-                      summary.low_stock_products_count > 0 ? "text-[#FBBF24]" : "text-[#6EE7B7]"
-                    }`}
-                  >
-                    {summary.low_stock_products_count > 0 ? "Reorder Needed" : "Optimal"}
-                  </div>
-                  <div className="text-[10px] text-[#A1AEBB]/75 whitespace-nowrap">Stock buffer</div>
-                </div>
-              </div>
-
-              <div className="px-5 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.09em] text-[#A1AEBB] whitespace-nowrap">
-                    {isKn ? "ರಿಯಾಯಿತಿ & ಮರಳಿಸುವಿಕೆ" : "Discounts & Returns"}
-                  </div>
-                  <div
-                    className={`text-sm font-bold tabular-nums mt-0.5 whitespace-nowrap ${
-                      summary.discounts + summary.returns > 0 ? "text-[#FB7185]" : "text-[#F8FAFC]"
-                    }`}
-                  >
-                    {formatMoney(summary.discounts + summary.returns)}
-                  </div>
-                </div>
-                <div className="text-right shrink-0 text-[10.5px] text-[#A1AEBB] tabular-nums whitespace-nowrap">
-                  <div>Disc: {formatMoney(summary.discounts)}</div>
-                  <div>Ret: {formatMoney(summary.returns)}</div>
-                </div>
-              </div>
-            </div>
-
-            {/* 3B. Financial Analytics v3.0 — Health Banner, Waterfall/Cash/CCC & GMROI */}
-            {intelligence && (
+            {/* TAB 1: PROFIT & SALES (Default Overview) */}
+            {activeTab === "OVERVIEW" && (
               <>
-                <FinancialHealthBanner intelligence={intelligence} isKn={isKn} />
-                <PnLWaterfallAndCashCard
-                  intelligence={intelligence}
-                  isKn={isKn}
-                  formatMoney={formatMoney}
-                />
-                <GmroiQuadrantTable
-                  intelligence={intelligence}
-                  isKn={isKn}
-                  formatMoney={formatMoney}
-                />
-              </>
-            )}
+                {intelligence && <FinancialHealthBanner intelligence={intelligence} isKn={isKn} />}
 
-            {/* 4. Audited Store Income Statement (Cardless P&L Waterfall Ledger) */}
-            <div className="px-5 sm:px-7 py-5 border-b border-white/[0.08]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-white/[0.08]">
-                <div>
-                  <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight flex items-center gap-2">
-                    <Receipt className="w-4 h-4 text-[#6EE7B7]" />
-                    <span>
-                      {isKn
-                        ? "ಲಾಭ ಮತ್ತು ನಷ್ಟದ ವಿವರಣಾ ಪಟ್ಟಿ (P&L Statement)"
-                        : "Store Income Statement (P&L Waterfall)"}
-                    </span>
-                  </h3>
-                  <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                    {isKn
-                      ? "ಒಟ್ಟು ಮಾರಾಟದಿಂದ ನಿವ್ವಳ ನಿರ್ವಹಣಾ ಲಾಭದವರೆಗೆ ಹಂತ-ಹಂತದ ಲೆಕ್ಕ"
-                      : "Audited bridge from gross invoiced billings to bottom-line operating profit"}
-                  </p>
-                </div>
-
-                <span className="self-start sm:self-auto text-[11px] font-mono px-2.5 py-1 rounded-lg bg-[#080B10]/60 border border-white/[0.1] text-[#A1AEBB] tabular-nums">
-                  {summary.total_invoices_count} {summary.total_invoices_count === 1 ? "Invoice" : "Invoices"} · Margin {summary.gross_margin_percent.toFixed(1)}%
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] pt-4 text-xs">
-                {/* Left Column: Top-line Sales -> Gross Trading Profit */}
-                <div className="pb-5 lg:pb-0 lg:pr-8 space-y-2.5">
-                  <div className="flex items-center justify-between py-1">
-                    <span className="text-[#A1AEBB]">
-                      (+) {isKn ? "ಒಟ್ಟು ಮಾರಾಟ (Gross Invoiced Sales)" : "Gross Invoiced Sales"}
-                    </span>
-                    <span className="font-mono font-semibold text-[#F8FAFC] tabular-nums">
-                      {formatMoney(summary.gross_sales)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between py-1">
-                    <span className="text-[#A1AEBB]">
-                      (−) {isKn ? "ಗ್ರಾಹಕ ರಿಯಾಯಿತಿ (Discounts)" : "Customer Discounts"}
-                    </span>
-                    <span
-                      className={`font-mono font-semibold tabular-nums ${
-                        summary.discounts > 0 ? "text-[#FB7185]" : "text-[#A1AEBB]"
-                      }`}
-                    >
-                      −{formatMoney(summary.discounts)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between py-1">
-                    <span className="text-[#A1AEBB]">
-                      (−) {isKn ? "ಮರಳಿಸಿದ ಸರಕು (Sales Returns)" : "Customer Sales Returns"}
-                    </span>
-                    <span
-                      className={`font-mono font-semibold tabular-nums ${
-                        summary.returns > 0 ? "text-[#FB7185]" : "text-[#A1AEBB]"
-                      }`}
-                    >
-                      −{formatMoney(summary.returns)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2.5 pb-1 border-t border-white/[0.12] font-bold">
-                    <span className="text-[#F8FAFC]">
-                      (=) {isKn ? "ನಿವ್ವಳ ಆದಾಯ (Net Realized Revenue)" : "Net Realized Revenue"}
-                    </span>
-                    <span className="font-mono text-sm text-[#F8FAFC] tabular-nums">
-                      {formatMoney(summary.net_sales)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between py-1">
-                    <span className="text-[#A1AEBB]">
-                      (−) {isKn ? "ಖರೀದಿ ವೆಚ್ಚ (Cost of Goods Sold)" : "Cost of Goods Sold (COGS)"}
-                    </span>
-                    <span className="font-mono font-semibold text-[#FBBF24] tabular-nums">
-                      −{formatMoney(summary.cost_of_goods_sold)}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 pt-3 border-t border-[#5EEAD4]/30 flex items-center justify-between font-bold">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[#7DD3FC]">
-                        (=) {isKn ? "ಒಟ್ಟು ವ್ಯಾಪಾರ ಲಾಭ" : "Gross Trading Profit"}
-                      </span>
-                      <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-[#7DD3FC]/12 border border-[#7DD3FC]/25 text-[#7DD3FC] tabular-nums">
-                        {summary.gross_margin_percent.toFixed(1)}%
-                      </span>
-                    </div>
-                    <span
-                      className={`font-mono text-base tabular-nums ${
-                        summary.gross_profit >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"
-                      }`}
-                    >
-                      {summary.gross_profit >= 0 ? "+" : ""}
-                      {formatMoney(summary.gross_profit)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Right Column: Gross Trading Profit -> Operating Profit */}
-                <div className="pt-5 lg:pt-0 lg:pl-8 flex flex-col justify-between gap-4">
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between py-1">
-                      <span className="font-semibold text-[#F8FAFC]">
-                        {isKn ? "ಮುಂದುವರಿದ ಒಟ್ಟು ಲಾಭ" : "Gross Trading Profit Brought Forward"}
-                      </span>
-                      <span className="font-mono font-semibold text-[#7DD3FC] tabular-nums">
-                        {formatMoney(summary.gross_profit)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between py-1">
-                      <div>
-                        <div className="text-[#A1AEBB]">
-                          (−) {isKn ? "ಅಂಗಡಿ ನಿರ್ವಹಣಾ ವೆಚ್ಚಗಳು" : "Shop Operating Expenses"}
-                        </div>
-                        <div className="text-[10.5px] text-[#A1AEBB]/70 mt-0.5">
-                          Rent, electricity, wages, freight & misc. vouchers
-                        </div>
-                      </div>
-                      <span
-                        className={`font-mono font-semibold tabular-nums ${
-                          summary.operating_expenses > 0 ? "text-[#FB7185]" : "text-[#A1AEBB]"
-                        }`}
-                      >
-                        −{formatMoney(summary.operating_expenses)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-white/[0.08] text-[11.5px]">
-                      <span className="text-[#A1AEBB]">Operating Overhead Ratio</span>
-                      <span className="font-mono font-semibold text-[#A1AEBB] tabular-nums">
-                        {overheadRatioPct.toFixed(1)}% of net sales
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Highlighted Bottom Line Operating Profit Strip (Midnight Mist Translucent) */}
+                {/* 4 Simple Plain-Language KPIs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+                  {/* Col 1: Total Sales */}
                   <div
-                    className={`rounded-xl px-4 py-3 border flex items-center justify-between gap-4 ${
-                      summary.operating_profit >= 0
-                        ? "bg-[#6EE7B7]/[0.08] border-[#6EE7B7]/30"
-                        : "bg-[#FB7185]/[0.09] border-[#FB7185]/35"
-                    }`}
+                    className="px-5 sm:px-6 py-4 flex flex-col justify-between"
+                    title="Net sales after customer discounts and returns."
                   >
-                    <div>
-                      <div
-                        className={`text-[11px] font-bold uppercase tracking-wider ${
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
+                        {isKn ? "ಒಟ್ಟು ಮಾರಾಟ" : "Total Sales"}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A1AEBB] tabular-nums whitespace-nowrap">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#7DD3FC]" />
+                        {summary.total_invoices_count}{" "}
+                        {isKn ? "ಬಿಲ್‌ಗಳು" : summary.total_invoices_count === 1 ? "bill" : "bills"}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 mt-2">
+                      <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums">
+                        {formatMoney(summary.net_sales)}
+                      </div>
+                      {renderDeltaBadge(intelligence?.revenue_delta)}
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
+                      <span>
+                        {isKn ? "ಸರಾಸರಿ ಬಿಲ್" : "Avg bill"} {formatMoney(summary.average_order_value)}
+                      </span>
+                      <span>
+                        {isKn ? "ರಿಯಾಯಿತಿ" : "Disc"} {formatMoney(summary.discounts)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Col 2: Item Cost */}
+                  <div
+                    className="px-5 sm:px-6 py-4 flex flex-col justify-between"
+                    title="Wholesale purchase cost of the items sold."
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
+                        {isKn ? "ವಸ್ತುಗಳ ಖರೀದಿ ವೆಚ್ಚ" : "Item Cost"}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#FBBF24] tabular-nums whitespace-nowrap">
+                        {cogsRatioPct.toFixed(1)}% {isKn ? "ಮಾರಾಟದ" : "of sales"}
+                      </span>
+                    </div>
+                    <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
+                      {formatMoney(summary.cost_of_goods_sold)}
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
+                      <span>{isKn ? "ಒಟ್ಟು ಲಾಭ" : "Gross Profit"}</span>
+                      <span className="text-[#7DD3FC] font-semibold">
+                        {formatMoney(summary.gross_profit)} ({summary.gross_margin_percent.toFixed(1)}%)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Col 3: Shop Expenses */}
+                  <div
+                    className="px-5 sm:px-6 py-4 flex flex-col justify-between"
+                    title="Rent, electricity, staff wages, freight, and other shop bills."
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
+                        {isKn ? "ಅಂಗಡಿ ವೆಚ್ಚಗಳು" : "Shop Expenses"}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#FB7185] tabular-nums whitespace-nowrap">
+                        {overheadRatioPct.toFixed(1)}% {isKn ? "ಮಾರಾಟದ" : "of sales"}
+                      </span>
+                    </div>
+                    <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
+                      {formatMoney(summary.operating_expenses)}
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
+                      <span className="truncate">
+                        {isKn ? "ಬಾಡಿಗೆ, ಸಂಬಳ, ವಿದ್ಯುತ್ ಮತ್ತು ಇತರೆ" : "Rent, staff, bills & misc."}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Col 4: Net Profit */}
+                  <div
+                    className="px-5 sm:px-6 py-4 flex flex-col justify-between"
+                    title="Final money earned after deducting item costs and all shop expenses."
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
+                        {isKn ? "ನಿವ್ವಳ ಲಾಭ" : "Net Profit"}
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
                           summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
                         }`}
                       >
-                        {isKn ? "ಅಂತಿಮ ನಿವ್ವಳ ಲಾಭ (Net Operating Profit)" : "Net Operating Profit"}
-                      </div>
-                      <div className="text-[11px] text-[#A1AEBB] mt-0.5 tabular-nums">
-                        {summary.operating_profit >= 0
-                          ? `Net operating margin ${operatingMarginPct.toFixed(1)}% · Profitable operations`
-                          : "Operating overheads exceed gross trading margin"}
-                      </div>
+                        {operatingMarginPct.toFixed(1)}% {isKn ? "ನಿವ್ವಳ" : "net"}
+                      </span>
                     </div>
-                    <div
-                      className={`text-xl font-black font-mono tabular-nums whitespace-nowrap ${
-                        summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
-                      }`}
-                    >
-                      {summary.operating_profit >= 0 ? "+" : ""}
-                      {formatMoney(summary.operating_profit)}
+                    <div className="flex items-baseline justify-between gap-2 mt-2">
+                      <div
+                        className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums ${
+                          summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
+                        }`}
+                      >
+                        {summary.operating_profit >= 0 ? "+" : ""}
+                        {formatMoney(summary.operating_profit)}
+                      </div>
+                      {renderDeltaBadge(intelligence?.operating_profit_delta)}
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
+                      <span>
+                        {isKn ? "ದಾಸ್ತಾನು ಮೌಲ್ಯ" : "Stock value"} {formatMoney(summary.inventory_valuation)}
+                      </span>
+                      <span
+                        className={
+                          summary.operating_profit >= 0
+                            ? "text-[#6EE7B7] font-semibold"
+                            : "text-[#FB7185] font-semibold"
+                        }
+                      >
+                        {summary.operating_profit >= 0
+                          ? isKn
+                            ? "ಲಾಭ"
+                            : "Profit"
+                          : isKn
+                          ? "ನಷ್ಟ"
+                          : "Loss"}
+                      </span>
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
 
-            {/* 5. Daily Revenue & Profit Trajectory */}
-            <div className="px-5 sm:px-7 py-5 border-b border-white/[0.08]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                <div>
-                  <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-[#7DD3FC]" />
-                    <span>
-                      {isKn ? "ದೈನಂದಿನ ಮಾರಾಟ ಮತ್ತು ಲಾಭದ ಪ್ರವೃತ್ತಿ" : "Daily Revenue & Profit Trajectory"}
-                    </span>
-                  </h3>
-                  <p className="text-[11px] text-[#A1AEBB] mt-0.5 tabular-nums">
-                    {dailySales.length} calendar days • {activeDaysCount} active billing{" "}
-                    {activeDaysCount === 1 ? "day" : "days"}
-                    {peakDay && peakDay.sales > 0
-                      ? ` • Peak ${peakDay.date.slice(5)} (${formatMoney(peakDay.sales)})`
-                      : ""}
-                  </p>
-                </div>
+                {/* Daily Sales & Profit Chart */}
+                <div className="px-5 sm:px-7 py-5 border-b border-white/[0.08]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight flex items-center gap-2">
+                        <TrendingUp className="w-4 h-4 text-[#7DD3FC]" />
+                        <span>
+                          {isKn ? "ದೈನಂದಿನ ಮಾರಾಟ ಮತ್ತು ಲಾಭ" : "Daily Sales & Profit"}
+                        </span>
+                      </h3>
+                      <p className="text-[11px] text-[#A1AEBB] mt-0.5 tabular-nums">
+                        {dailySales.length} {isKn ? "ದಿನಗಳು" : "days"} • {activeDaysCount}{" "}
+                        {isKn ? "ಮಾರಾಟದ ದಿನಗಳು" : activeDaysCount === 1 ? "active day" : "active days"}
+                        {peakDay && peakDay.sales > 0
+                          ? ` • ${isKn ? "ಗರಿಷ್ಠ" : "Best day"} ${peakDay.date.slice(5)} (${formatMoney(peakDay.sales)})`
+                          : ""}
+                      </p>
+                    </div>
 
                 {/* Underline Series Mode Tabs */}
                 <div className="flex items-center gap-4 text-xs font-semibold self-start sm:self-auto">
                   {(
                     [
-                      { key: "BOTH", label: isKn ? "ಎರಡೂ (Both)" : "Both" },
-                      { key: "SALES", label: isKn ? "ಮಾರಾಟ ಮಾತ್ರ" : "Revenue" },
-                      { key: "PROFIT", label: isKn ? "ಲಾಭ ಮಾತ್ರ" : "Gross Profit" },
+                      { key: "BOTH", label: isKn ? "ಎರಡೂ" : "Both" },
+                      { key: "SALES", label: isKn ? "ಮಾರಾಟ" : "Sales" },
+                      { key: "PROFIT", label: isKn ? "ಲಾಭ" : "Profit" },
                     ] as const
                   ).map((mode) => {
                     const isActive = chartMode === mode.key;
@@ -893,39 +676,39 @@ export const AnalyticsPage: React.FC = () => {
                       {chartMode !== "PROFIT" && (
                         <span className="inline-flex items-center gap-1.5 font-medium text-[#F8FAFC]">
                           <span className="w-2.5 h-2.5 rounded-sm bg-[#7DD3FC]" />
-                          {isKn ? "ನಿವ್ವಳ ಮಾರಾಟ (Revenue)" : "Net Revenue"}
+                          {isKn ? "ಮಾರಾಟ" : "Sales"}
                         </span>
                       )}
                       {chartMode !== "SALES" && (
                         <span className="inline-flex items-center gap-1.5 font-medium text-[#F8FAFC]">
                           <span className="w-2.5 h-2.5 rounded-sm bg-[#6EE7B7]" />
-                          {isKn ? "ಒಟ್ಟು ಲಾಭ (Gross Profit)" : "Gross Profit"}
+                          {isKn ? "ಲಾಭ" : "Profit"}
                         </span>
                       )}
                     </div>
                     <span className="text-[10.5px] text-[#A1AEBB]/75">
-                      Hover any day column for bill count & exact figures
+                      {isKn ? "ವಿವರಗಳಿಗಾಗಿ ದಿನದ ಮೇಲೆ ಮೌಸ್ ಇರಿಸಿ" : "Hover any bar for bill count & exact figures"}
                     </span>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* 6. Merchandise Performance Split (Cardless Two-Column Hairline Layout) */}
+            {/* Top Products & Categories */}
             <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08]">
-              {/* Left: Top Selling SKUs Ledger */}
+              {/* Left: Top Selling Products */}
               <div className="px-5 sm:px-7 py-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight">
-                      {isKn ? "ಹೆಚ್ಚು ಮಾರಾಟವಾಗುವ ವಸ್ತುಗಳು (SKUs)" : "Top Selling SKUs by Revenue"}
+                      {isKn ? "ಹೆಚ್ಚು ಮಾರಾಟವಾಗುವ ವಸ್ತುಗಳು" : "Top Selling Products"}
                     </h3>
                     <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Highest grossing product lines & trading margins
+                      {isKn ? "ಅತಿ ಹೆಚ್ಚು ಮಾರಾಟ ಮತ್ತು ಲಾಭ ನೀಡುವ ವಸ್ತುಗಳು" : "Best-selling items and profit margins"}
                     </p>
                   </div>
                   <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.1] text-[#A1AEBB]">
-                    Cumulative Top {sortedSkus.length || 10}
+                    Top {sortedSkus.length || 10}
                   </span>
                 </div>
 
@@ -1069,20 +852,20 @@ export const AnalyticsPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Right: Category Revenue Mix */}
+              {/* Right: Sales by Category */}
               <div className="px-5 sm:px-7 py-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight">
-                      {isKn ? "ವರ್ಗವಾರು ಆದಾಯ ಹಂಚಿಕೆ" : "Category Revenue Mix"}
+                      {isKn ? "ವರ್ಗವಾರು ಮಾರಾಟ" : "Sales by Category"}
                     </h3>
                     <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Ranked cumulative revenue share across store departments
+                      {isKn ? "ಪ್ರತಿ ವರ್ಗದ ಒಟ್ಟು ಮಾರಾಟದ ಪಾಲು" : "Share of total sales across categories"}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-[#A1AEBB]">
                     <PieChart className="w-3.5 h-3.5 text-[#A78BFA]" />
-                    <span>{categories.length} departments</span>
+                    <span>{categories.length} {isKn ? "ವರ್ಗಗಳು" : "categories"}</span>
                   </div>
                 </div>
 
@@ -1129,6 +912,223 @@ export const AnalyticsPage: React.FC = () => {
                 )}
               </div>
             </div>
+              </>
+            )}
+
+            {/* TAB 2: CASH & KHATA (P&L Waterfall, Cash/GST Reserve, CCC, Khata Ageing + Full Income Statement) */}
+            {activeTab === "CASH" && (
+              <>
+                {intelligence && (
+                  <PnLWaterfallAndCashCard
+                    intelligence={intelligence}
+                    isKn={isKn}
+                    formatMoney={formatMoney}
+                  />
+                )}
+
+                {/* Full Income Statement (P&L) */}
+                <div className="px-5 sm:px-7 py-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-white/[0.08]">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight flex items-center gap-2">
+                        <Receipt className="w-4 h-4 text-[#6EE7B7]" />
+                        <span>
+                          {isKn ? "ಲಾಭ ಮತ್ತು ನಷ್ಟದ ಪಟ್ಟಿ (Income Statement)" : "Income Statement (Profit & Loss)"}
+                        </span>
+                      </h3>
+                      <p className="text-[11px] text-[#A1AEBB] mt-0.5">
+                        {isKn
+                          ? "ಒಟ್ಟು ಮಾರಾಟದಿಂದ ನಿವ್ವಳ ಲಾಭದವರೆಗೆ ಹಂತ-ಹಂತದ ಲೆಕ್ಕ"
+                          : "Step-by-step breakdown from total billed sales to net profit"}
+                      </p>
+                    </div>
+
+                    <span className="self-start sm:self-auto text-[11px] font-mono px-2.5 py-1 rounded-lg bg-[#080B10]/60 border border-white/[0.1] text-[#A1AEBB] tabular-nums">
+                      {summary.total_invoices_count} {isKn ? "ಬಿಲ್‌ಗಳು" : summary.total_invoices_count === 1 ? "Bill" : "Bills"} · {isKn ? "ಮಾರ್ಜಿನ್" : "Margin"} {summary.gross_margin_percent.toFixed(1)}%
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] pt-4 text-xs">
+                    {/* Left Column: Total Billed Sales -> Gross Profit */}
+                    <div className="pb-5 lg:pb-0 lg:pr-8 space-y-2.5">
+                      <div className="flex items-center justify-between py-1">
+                        <span className="text-[#A1AEBB]">
+                          (+) {isKn ? "ಒಟ್ಟು ಬಿಲ್ ಮಾರಾಟ" : "Total Billed Sales"}
+                        </span>
+                        <span className="font-mono font-semibold text-[#F8FAFC] tabular-nums">
+                          {formatMoney(summary.gross_sales)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between py-1">
+                        <span className="text-[#A1AEBB]">
+                          (−) {isKn ? "ಗ್ರಾಹಕ ರಿಯಾಯಿತಿ" : "Customer Discounts"}
+                        </span>
+                        <span
+                          className={`font-mono font-semibold tabular-nums ${
+                            summary.discounts > 0 ? "text-[#FB7185]" : "text-[#A1AEBB]"
+                          }`}
+                        >
+                          −{formatMoney(summary.discounts)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between py-1">
+                        <span className="text-[#A1AEBB]">
+                          (−) {isKn ? "ಮರಳಿಸಿದ ವಸ್ತುಗಳು" : "Sales Returns"}
+                        </span>
+                        <span
+                          className={`font-mono font-semibold tabular-nums ${
+                            summary.returns > 0 ? "text-[#FB7185]" : "text-[#A1AEBB]"
+                          }`}
+                        >
+                          −{formatMoney(summary.returns)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2.5 pb-1 border-t border-white/[0.12] font-bold">
+                        <span className="text-[#F8FAFC]">
+                          (=) {isKn ? "ನಿವ್ವಳ ಮಾರಾಟ" : "Net Sales"}
+                        </span>
+                        <span className="font-mono text-sm text-[#F8FAFC] tabular-nums">
+                          {formatMoney(summary.net_sales)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between py-1">
+                        <span className="text-[#A1AEBB]">
+                          (−) {isKn ? "ವಸ್ತುಗಳ ಖರೀದಿ ವೆಚ್ಚ" : "Item Purchase Cost"}
+                        </span>
+                        <span className="font-mono font-semibold text-[#FBBF24] tabular-nums">
+                          −{formatMoney(summary.cost_of_goods_sold)}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 pt-3 border-t border-[#5EEAD4]/30 flex items-center justify-between font-bold">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[#7DD3FC]">
+                            (=) {isKn ? "ಒಟ್ಟು ಲಾಭ" : "Gross Profit"}
+                          </span>
+                          <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-[#7DD3FC]/12 border border-[#7DD3FC]/25 text-[#7DD3FC] tabular-nums">
+                            {summary.gross_margin_percent.toFixed(1)}%
+                          </span>
+                        </div>
+                        <span
+                          className={`font-mono text-base tabular-nums ${
+                            summary.gross_profit >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"
+                          }`}
+                        >
+                          {summary.gross_profit >= 0 ? "+" : ""}
+                          {formatMoney(summary.gross_profit)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Right Column: Gross Profit -> Net Profit */}
+                    <div className="pt-5 lg:pt-0 lg:pl-8 flex flex-col justify-between gap-4">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between py-1">
+                          <span className="font-semibold text-[#F8FAFC]">
+                            {isKn ? "ಒಟ್ಟು ಲಾಭ" : "Gross Profit"}
+                          </span>
+                          <span className="font-mono font-semibold text-[#7DD3FC] tabular-nums">
+                            {formatMoney(summary.gross_profit)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between py-1">
+                          <div>
+                            <div className="text-[#A1AEBB]">
+                              (−) {isKn ? "ಅಂಗಡಿ ವೆಚ್ಚಗಳು" : "Shop Expenses"}
+                            </div>
+                            <div className="text-[10.5px] text-[#A1AEBB]/70 mt-0.5">
+                              {isKn
+                                ? "ಬಾಡಿಗೆ, ವಿದ್ಯುತ್, ಸಂಬಳ, ಸಾಗಾಣಿಕೆ ಮತ್ತು ಇತರೆ"
+                                : "Rent, electricity, wages, freight & misc."}
+                            </div>
+                          </div>
+                          <span
+                            className={`font-mono font-semibold tabular-nums ${
+                              summary.operating_expenses > 0 ? "text-[#FB7185]" : "text-[#A1AEBB]"
+                            }`}
+                          >
+                            −{formatMoney(summary.operating_expenses)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-white/[0.08] text-[11.5px]">
+                          <span className="text-[#A1AEBB]">
+                            {isKn ? "ವೆಚ್ಚದ ಅನುಪಾತ" : "Expense Ratio"}
+                          </span>
+                          <span className="font-mono font-semibold text-[#A1AEBB] tabular-nums">
+                            {overheadRatioPct.toFixed(1)}% {isKn ? "ಮಾರಾಟದ" : "of net sales"}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Highlighted Bottom Line Net Profit Strip */}
+                      <div
+                        className={`rounded-xl px-4 py-3 border flex items-center justify-between gap-4 ${
+                          summary.operating_profit >= 0
+                            ? "bg-[#6EE7B7]/[0.08] border-[#6EE7B7]/30"
+                            : "bg-[#FB7185]/[0.09] border-[#FB7185]/35"
+                        }`}
+                      >
+                        <div>
+                          <div
+                            className={`text-[11px] font-bold uppercase tracking-wider ${
+                              summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
+                            }`}
+                          >
+                            {summary.operating_profit >= 0
+                              ? isKn
+                                ? "ನಿವ್ವಳ ಲಾಭ"
+                                : "Net Profit"
+                              : isKn
+                              ? "ನಿವ್ವಳ ನಷ್ಟ"
+                              : "Net Loss"}
+                          </div>
+                          <div className="text-[11px] text-[#A1AEBB] mt-0.5 tabular-nums">
+                            {summary.operating_profit >= 0
+                              ? isKn
+                                ? `ನಿವ್ವಳ ಮಾರ್ಜಿನ್ ${operatingMarginPct.toFixed(1)}% · ಲಾಭದಾಯಕ ವ್ಯಾಪಾರ`
+                                : `Net margin ${operatingMarginPct.toFixed(1)}% · Profitable`
+                              : isKn
+                              ? "ಅಂಗಡಿ ವೆಚ್ಚಗಳು ಒಟ್ಟು ಲಾಭಕ್ಕಿಂತ ಹೆಚ್ಚಿವೆ"
+                              : "Shop expenses exceed gross profit"}
+                          </div>
+                        </div>
+                        <div
+                          className={`text-xl font-black font-mono tabular-nums whitespace-nowrap ${
+                            summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
+                          }`}
+                        >
+                          {summary.operating_profit >= 0 ? "+" : ""}
+                          {formatMoney(summary.operating_profit)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 3: PRODUCT PROFIT (GMROI) */}
+            {activeTab === "PRODUCTS" && (
+              intelligence ? (
+                <GmroiQuadrantTable
+                  intelligence={intelligence}
+                  isKn={isKn}
+                  formatMoney={formatMoney}
+                />
+              ) : (
+                <div className="py-12 px-6 text-center text-xs text-[#A1AEBB]">
+                  {isKn
+                    ? "ಈ ಅವಧಿಗೆ ವಸ್ತುಗಳ ಲಾಭದ (GMROI) ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲ."
+                    : "Product Profit (GMROI) data is not available for this period yet."}
+                </div>
+              )
+            )}
           </div>
         )}
       </div>
