@@ -440,7 +440,23 @@ export interface ForecastDailyPoint {
   projected_demand: number;
   lower_bound: number;
   upper_bound: number;
+  is_weekend?: boolean;
+  event_tag?: string | null;
 }
+
+export type ForecastActionStatus =
+  | "ORDER_TODAY"
+  | "ORDER_SOON"
+  | "HEALTHY"
+  | "EXPIRY_RISK"
+  | "NO_DATA";
+
+export type ForecastDemandPattern =
+  | "DAILY_STAPLE"
+  | "ERRATIC"
+  | "OCCASIONAL"
+  | "LUMPY"
+  | "NEW";
 
 export interface ProductForecastReport {
   product_id: number;
@@ -449,8 +465,14 @@ export interface ProductForecastReport {
   category_name?: string;
   unit: string;
   current_stock: number;
+  incoming_po_stock?: number;
+  projected_stock?: number;
   status: string;
+  action_status?: ForecastActionStatus;
+  demand_pattern?: ForecastDemandPattern;
+  pattern_label?: string;
   confidence_level: string;
+  reliability_label?: string;
   model_name: string;
   daily_velocity: number;
   days_of_sales_history: number;
@@ -459,19 +481,56 @@ export interface ProductForecastReport {
   forecast_14d?: number;
   forecast_30d?: number;
   stockout_risk_days?: number;
+  suggested_order_qty?: number;
+  estimated_order_cost?: number;
+  supplier_lead_time_days?: number;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
+  nearest_expiry_days?: number | null;
+  expiry_risk_qty?: number;
+  expiry_warning?: string | null;
+  trend_direction?: "UP" | "DOWN" | "FLAT";
+  trend_percent?: number;
+  censored_stockout_days?: number;
+  adi?: number | null;
+  cv_squared?: number | null;
+  drivers?: string[];
+  plain_summary?: string;
   explanation: string;
 }
 
 export interface ForecastItemDetail {
   product_id: number;
   product_name: string;
+  unit?: string;
+  current_stock?: number;
+  incoming_po_stock?: number;
+  projected_stock?: number;
   status: string;
+  action_status?: ForecastActionStatus;
+  demand_pattern?: ForecastDemandPattern;
+  pattern_label?: string;
   horizon_days: number;
   forecast_quantity: number;
   lower_bound: number;
   upper_bound: number;
   historical_daily_avg: number;
   daily_run_rate: number;
+  suggested_order_qty?: number;
+  safety_stock?: number;
+  estimated_order_cost?: number;
+  supplier_lead_time_days?: number;
+  supplier_id?: number | null;
+  supplier_name?: string | null;
+  nearest_expiry_days?: number | null;
+  expiry_risk_qty?: number;
+  expiry_warning?: string | null;
+  trend_direction?: "UP" | "DOWN" | "FLAT";
+  trend_percent?: number;
+  reliability_label?: string;
+  censored_stockout_days?: number;
+  adi?: number | null;
+  cv_squared?: number | null;
   selected_model: string;
   confidence_level: string;
   mae?: number;
@@ -479,6 +538,8 @@ export interface ForecastItemDetail {
   model_version: string;
   trained_at?: string;
   stockout_risk_days?: number;
+  drivers?: string[];
+  plain_summary?: string;
   explanation: string;
   daily_projections: ForecastDailyPoint[];
 }
