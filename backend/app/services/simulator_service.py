@@ -383,6 +383,14 @@ def run_unified_simulation(
         nearest_exp_days = exp_info[0] if exp_info else None
         expiring_qty = exp_info[1] if exp_info else 0.0
 
+        # Common Random Numbers (CRN): identical per-SKU random stream for baseline vs scenario
+        # so zero-shock inputs yield exact ₹0 delta and shocked deltas have minimal MC noise.
+        sku_seed = int(hashlib.sha256(f"{seed_key}:{p.id}".encode()).hexdigest()[:8], 16)
+        has_demand_or_price_shock = (
+            abs(req.demand_change_percent) > 1e-9 or abs(req.price_change_percent) > 1e-9
+        )
+        sim_cv = 0.34 if has_demand_or_price_shock else 0.30
+
         # Baseline Monte Carlo
         base_mc = simulate_sku_monte_carlo(
             daily_mean=base_daily,
@@ -395,13 +403,13 @@ def run_unified_simulation(
             nearest_expiry_days=nearest_exp_days,
             expiring_qty=expiring_qty,
             trials=trials,
-            rng=rng,
+            rng=np.random.default_rng(sku_seed),
         )
 
         # Scenario Monte Carlo
         sim_mc = simulate_sku_monte_carlo(
             daily_mean=sim_daily,
-            daily_cv=0.34,
+            daily_cv=sim_cv,
             available_stock=available_stock,
             horizon_days=horizon,
             effective_lead_time=sim_lead,
@@ -410,7 +418,7 @@ def run_unified_simulation(
             nearest_expiry_days=nearest_exp_days,
             expiring_qty=expiring_qty,
             trials=trials,
-            rng=rng,
+            rng=np.random.default_rng(sku_seed),
         )
 
         total_base_profit_arr += base_mc["profit"]

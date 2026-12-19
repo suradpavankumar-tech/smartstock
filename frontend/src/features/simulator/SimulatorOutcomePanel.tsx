@@ -23,9 +23,11 @@ interface SimulatorOutcomePanelProps {
 }
 
 const fmtInr = (val: number, signed = false) => {
-  const abs = Math.round(Math.abs(val)).toLocaleString("en-IN");
-  if (val < 0) return `-₹${abs}`;
-  if (signed && val > 0) return `+₹${abs}`;
+  const rounded = Math.round(val);
+  if (rounded === 0) return "₹0";
+  const abs = Math.abs(rounded).toLocaleString("en-IN");
+  if (rounded < 0) return `-₹${abs}`;
+  if (signed && rounded > 0) return `+₹${abs}`;
   return `₹${abs}`;
 };
 
@@ -136,13 +138,17 @@ export const SimulatorOutcomePanel: React.FC<SimulatorOutcomePanelProps> = ({
           </div>
           <div
             className={`text-2xl font-bold font-mono ${
-              profitDelta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+              Math.round(profitDelta) > 0
+                ? "text-emerald-600 dark:text-emerald-400"
+                : Math.round(profitDelta) < 0
+                ? "text-rose-600 dark:text-rose-400"
+                : "text-slate-700 dark:text-slate-200"
             }`}
           >
             {fmtInr(profitDelta, true)}
             <span className="text-xs font-sans font-semibold ml-1.5 opacity-80">
-              ({result.profit.delta_percent >= 0 ? "+" : ""}
-              {result.profit.delta_percent}%)
+              ({result.profit.delta_percent > 0 ? "+" : ""}
+              {Math.abs(result.profit.delta_percent) < 0.05 ? "0" : result.profit.delta_percent}%)
             </span>
           </div>
 
@@ -279,9 +285,11 @@ export const SimulatorOutcomePanel: React.FC<SimulatorOutcomePanelProps> = ({
                     <td className="px-5 py-3 text-right font-mono font-bold text-xs">
                       <span
                         className={
-                          item.profit_delta_p50 >= 0
+                          Math.round(item.profit_delta_p50) > 0
                             ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-rose-600 dark:text-rose-400"
+                            : Math.round(item.profit_delta_p50) < 0
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-slate-500 dark:text-slate-400"
                         }
                       >
                         {fmtInr(item.profit_delta_p50, true)}
