@@ -13,7 +13,8 @@ import {
   CsvImportPreviewResult, CsvImportExecuteResult, LowStockAlert, InvoiceCreateRequest,
   SupplierCreateRequest, SupplierUpdateRequest, PurchaseOrderCreateRequest, PurchaseReceiveRequest,
   CustomerCreateRequest, ExpenseCreateRequest, DelaySimulationResult, DemandSimulationResult,
-  PriceSimulationResult, AIWorkflowRunResult, OfflineQueueItem, SyncPushResponse, SyncStatusResponse,
+  PriceSimulationResult, UnifiedSimulationRequest, UnifiedSimulationResult,
+  AIWorkflowRunResult, OfflineQueueItem, SyncPushResponse, SyncStatusResponse,
   PromoCode, PromoCodeCreateRequest, PromoCodeUpdateRequest, PromoValidateResponse
 } from "../types";
 
@@ -649,6 +650,13 @@ class ApiService {
   }
 
   // --- Business Scenario Simulator ---
+  async runUnifiedSimulation(payload: UnifiedSimulationRequest): Promise<UnifiedSimulationResult> {
+    return this.request("/simulator/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
   async simulateDelay(delayDays: number = 5): Promise<DelaySimulationResult> {
     return this.request(`/simulator/delay?delay_days=${delayDays}`);
   }

@@ -1296,6 +1296,93 @@ export interface PriceSimulationResult {
   recommendation: string;
 }
 
+export interface UnifiedSimulationRequest {
+  preset_id?: string | null;
+  horizon_days?: number;
+  demand_change_percent?: number;
+  price_change_percent?: number;
+  supplier_delay_days?: number;
+  khata_delay_days?: number;
+  category_name?: string | null;
+  product_id?: number | null;
+  trials?: number;
+}
+
+export interface ProfitBand {
+  baseline: number;
+  p10_worst: number;
+  p50_expected: number;
+  p90_best: number;
+  delta_expected: number;
+  delta_percent: number;
+}
+
+export interface CashFlowStressResult {
+  upfront_cash_needed: number;
+  khata_receivables_locked: number;
+  estimated_monthly_fixed_costs: number;
+  baseline_ccc_days: number;
+  simulated_ccc_days: number;
+  net_cash_p10: number;
+  net_cash_p50: number;
+  cash_tight_out_of_10: number;
+  cash_status: "SAFE" | "TIGHT" | "CRUNCH";
+  cash_note: string;
+}
+
+export interface SimulatedProductImpact {
+  product_id: number;
+  product_name: string;
+  category_name: string;
+  unit: string;
+  current_stock: number;
+  incoming_po_stock: number;
+  expected_demand: number;
+  capped_sales: number;
+  stockout_shortfall: number;
+  spoilage_units: number;
+  stockout_out_of_10: number;
+  profit_delta_p50: number;
+  reorder_qty_needed: number;
+  capital_needed: number;
+  elasticity_used: number;
+  status: "CRITICAL" | "WARNING" | "SAFE" | "EXPIRY_RISK";
+}
+
+export interface TechnicalSimulationDiagnostics {
+  engine_version: string;
+  monte_carlo_trials: number;
+  horizon_days: number;
+  avg_elasticity_applied: number;
+  cannibalization_haircut_pct: number;
+  break_even_volume_lift_pct?: number | null;
+  expected_volume_lift_pct: number;
+  deterministic_vs_mc_gap: number;
+  runtime_ms: number;
+}
+
+export interface UnifiedSimulationResult {
+  preset_id?: string | null;
+  verdict: "SAFE" | "CAREFUL" | "RISKY";
+  verdict_title: string;
+  verdict_summary: string;
+  action_tips: string[];
+  assumptions_note: string;
+  break_even_warning?: string | null;
+  profit: ProfitBand;
+  revenue_baseline: number;
+  revenue_expected: number;
+  revenue_delta: number;
+  lost_sales_from_stockouts: number;
+  spoilage_loss: number;
+  stockout_items_count: number;
+  stockout_out_of_10: number;
+  total_products_simulated: number;
+  cash_flow: CashFlowStressResult;
+  impacted_products: SimulatedProductImpact[];
+  diagnostics: TechnicalSimulationDiagnostics;
+}
+
 export interface AIWorkflowRunResult {
   status?: string;
   summary?: string;
