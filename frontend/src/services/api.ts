@@ -574,6 +574,17 @@ class ApiService {
     return this.request("/analytics/stock-ageing");
   }
 
+  async getFinancialIntelligence(
+    startDate?: string,
+    endDate?: string
+  ): Promise<import("../types").FinancialIntelligence> {
+    const q = new URLSearchParams();
+    if (startDate) q.append("start_date", startDate);
+    if (endDate) q.append("end_date", endDate);
+    const qs = q.toString() ? `?${q.toString()}` : "";
+    return this.request(`/analytics/intelligence${qs}`);
+  }
+
   async getGstr1Report(startDate?: string, endDate?: string): Promise<Gstr1ReportOut> {
     const q = new URLSearchParams();
     if (startDate) q.append("start_date", startDate);

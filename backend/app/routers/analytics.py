@@ -8,6 +8,7 @@ from app.database import get_db
 from app.models.business import RoleEnum
 from app.schemas.analytics import (
     FinancialSummaryOut,
+    FinancialIntelligenceOut,
     DailySalesPoint,
     ProductPerformancePoint,
     CategoryPerformancePoint,
@@ -27,6 +28,7 @@ from app.services.analytics_service import (
     get_gstr3b_report,
     export_gstr3b_csv_string,
 )
+from app.services.financial_intelligence_service import get_financial_intelligence
 
 router = APIRouter(prefix="/analytics", tags=["Financial Analytics & Reports"])
 
@@ -38,6 +40,20 @@ def financial_summary(
     db: Session = Depends(get_db)
 ):
     return get_financial_summary(
+        db=db,
+        business_id=ctx.business.id,
+        start_date=start_date,
+        end_date=end_date
+    )
+
+@router.get("/intelligence", response_model=FinancialIntelligenceOut)
+def financial_intelligence(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
+    db: Session = Depends(get_db)
+):
+    return get_financial_intelligence(
         db=db,
         business_id=ctx.business.id,
         start_date=start_date,

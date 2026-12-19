@@ -1510,4 +1510,117 @@ export interface PromoValidateResponse {
   message: string;
 }
 
+// ============================================================
+// FINANCIAL ANALYTICS v3.0 — INTELLIGENCE TYPES
+// ============================================================
+
+export interface PeriodDelta {
+  current: number;
+  previous: number;
+  change_abs: number;
+  change_pct?: number | null;
+  direction: "UP" | "DOWN" | "FLAT" | string;
+}
+
+export interface PnLWaterfallStep {
+  key: string;
+  label_en: string;
+  label_kn: string;
+  amount: number;
+  step_type: "BASE" | "DEDUCTION" | "SUBTOTAL" | "TOTAL" | string;
+  share_of_gross_pct: number;
+}
+
+export interface PaymentModeSplit {
+  method: string;
+  amount: number;
+  invoice_count: number;
+  share_pct: number;
+}
+
+export interface KhataAgeingBucket {
+  bucket: string;
+  rbi_tag: string;
+  amount: number;
+  customer_count: number;
+  share_pct: number;
+}
+
+export interface WorkingCapitalMetrics {
+  dio_days: number;
+  dso_days: number;
+  dpo_days: number;
+  ccc_days: number;
+  total_pending_khata: number;
+  khata_overdue_30d: number;
+  khata_ageing: KhataAgeingBucket[];
+}
+
+export interface GmroiSkuPoint {
+  product_id: number;
+  product_name: string;
+  category_name?: string | null;
+  units_sold: number;
+  revenue: number;
+  gross_profit: number;
+  margin_percent: number;
+  stock_value: number;
+  gmroi: number;
+  quadrant: "STAR" | "FAST_STAPLE" | "CASH_TRAP" | "MARGIN_LEAK" | string;
+}
+
+export interface FinancialAlertItem {
+  severity: "CRITICAL" | "WARNING" | "INFO" | string;
+  code: string;
+  title_en: string;
+  title_kn: string;
+  detail_en: string;
+  detail_kn: string;
+}
+
+export interface FinancialIntelligence {
+  engine_version: string;
+  start_date: string;
+  end_date: string;
+  period_days: number;
+  prev_start_date: string;
+  prev_end_date: string;
+
+  health_status: "HEALTHY" | "WATCH" | "TIGHT" | string;
+  headline_en: string;
+  headline_kn: string;
+  summary_en: string;
+  summary_kn: string;
+  action_tips_en: string[];
+  action_tips_kn: string[];
+  alerts: FinancialAlertItem[];
+
+  revenue_delta: PeriodDelta;
+  gross_profit_delta: PeriodDelta;
+  operating_profit_delta: PeriodDelta;
+  gross_margin_delta_pp: number;
+
+  waterfall: PnLWaterfallStep[];
+
+  total_billed_incl_gst: number;
+  cash_collected_from_sales: number;
+  khata_sales_in_period: number;
+  khata_collections_in_period: number;
+  net_cash_flow: number;
+  cash_conversion_pct: number;
+  payment_modes: PaymentModeSplit[];
+
+  gst_collected_output: number;
+  gst_itc_input: number;
+  gst_net_reserve: number;
+  gst_itc_credit_carryforward: number;
+
+  working_capital: WorkingCapitalMetrics;
+
+  store_gmroi: number;
+  gmroi_quadrant_counts: Record<string, number>;
+  gmroi_skus: GmroiSkuPoint[];
+}
+
+
 

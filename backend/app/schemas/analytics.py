@@ -152,3 +152,116 @@ class Gstr3bReportOut(BaseModel):
     net_cash_tax_payable: float
     itc_carry_forward: float
     notes: Optional[str] = None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Financial Analytics v3.0 — Research-Backed P&L, Cash Flow, CCC & GMROI
+# ─────────────────────────────────────────────────────────────────────────────
+
+class PeriodDeltaOut(BaseModel):
+    current: float
+    previous: float
+    change_abs: float
+    change_pct: Optional[float] = None
+    direction: str  # UP, DOWN, FLAT
+
+
+class PnLWaterfallStep(BaseModel):
+    key: str
+    label_en: str
+    label_kn: str
+    amount: float
+    step_type: str  # BASE, DEDUCTION, SUBTOTAL, TOTAL
+    share_of_gross_pct: float
+
+
+class PaymentModeSplit(BaseModel):
+    method: str  # CASH, UPI, CARD, CREDIT, SPLIT
+    amount: float
+    invoice_count: int
+    share_pct: float
+
+
+class KhataAgeingBucket(BaseModel):
+    bucket: str  # 0-30d, 31-60d, 61-90d, 90+d
+    rbi_tag: str  # Current / SMA-0, SMA-1, SMA-2, Overdue 90+
+    amount: float
+    customer_count: int
+    share_pct: float
+
+
+class WorkingCapitalOut(BaseModel):
+    dio_days: float
+    dso_days: float
+    dpo_days: float
+    ccc_days: float
+    total_pending_khata: float
+    khata_overdue_30d: float
+    khata_ageing: List[KhataAgeingBucket]
+
+
+class GmroiSkuPoint(BaseModel):
+    product_id: int
+    product_name: str
+    category_name: Optional[str] = None
+    units_sold: float
+    revenue: float
+    gross_profit: float
+    margin_percent: float
+    stock_value: float
+    gmroi: float
+    quadrant: str  # STAR, FAST_STAPLE, CASH_TRAP, MARGIN_LEAK
+
+
+class FinancialAlertItem(BaseModel):
+    severity: str  # CRITICAL, WARNING, INFO
+    code: str
+    title_en: str
+    title_kn: str
+    detail_en: str
+    detail_kn: str
+
+
+class FinancialIntelligenceOut(BaseModel):
+    engine_version: str
+    start_date: date
+    end_date: date
+    period_days: int
+    prev_start_date: date
+    prev_end_date: date
+
+    health_status: str  # HEALTHY, WATCH, TIGHT
+    headline_en: str
+    headline_kn: str
+    summary_en: str
+    summary_kn: str
+    action_tips_en: List[str]
+    action_tips_kn: List[str]
+    alerts: List[FinancialAlertItem]
+
+    revenue_delta: PeriodDeltaOut
+    gross_profit_delta: PeriodDeltaOut
+    operating_profit_delta: PeriodDeltaOut
+    gross_margin_delta_pp: float
+
+    waterfall: List[PnLWaterfallStep]
+
+    total_billed_incl_gst: float
+    cash_collected_from_sales: float
+    khata_sales_in_period: float
+    khata_collections_in_period: float
+    net_cash_flow: float
+    cash_conversion_pct: float
+    payment_modes: List[PaymentModeSplit]
+
+    gst_collected_output: float
+    gst_itc_input: float
+    gst_net_reserve: float
+    gst_itc_credit_carryforward: float
+
+    working_capital: WorkingCapitalOut
+
+    store_gmroi: float
+    gmroi_quadrant_counts: dict
+    gmroi_skus: List[GmroiSkuPoint]
+

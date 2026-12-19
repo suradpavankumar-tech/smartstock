@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
   FinancialSummary,
+  FinancialIntelligence,
+  PeriodDelta,
   DailySalesPoint,
   ProductPerformancePoint,
   CategoryPerformancePoint,
@@ -21,6 +23,9 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Gstr1ExportModal } from "../components/common/Gstr1ExportModal";
+import { FinancialHealthBanner } from "../features/analytics/FinancialHealthBanner";
+import { PnLWaterfallAndCashCard } from "../features/analytics/PnLWaterfallAndCashCard";
+import { GmroiQuadrantTable } from "../features/analytics/GmroiQuadrantTable";
 
 type TimeRangeOption = "7D" | "14D" | "30D" | "THIS_MONTH" | "ALL";
 
@@ -59,6 +64,7 @@ export const AnalyticsPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
+  const [intelligence, setIntelligence] = useState<FinancialIntelligence | null>(null);
   const [dailySales, setDailySales] = useState<DailySalesPoint[]>([]);
   const [topProducts, setTopProducts] = useState<ProductPerformancePoint[]>([]);
   const [categories, setCategories] = useState<CategoryPerformancePoint[]>([]);
@@ -102,13 +108,15 @@ export const AnalyticsPage: React.FC = () => {
     try {
       api.getBusinessProfile().then(setBusiness).catch(() => {});
       const { start, end, days, monthStart } = computeDateRange(timeRange);
-      const [sumData, dailyData, topData, catData] = await Promise.all([
+      const [sumData, intelData, dailyData, topData, catData] = await Promise.all([
         api.getFinancialSummary(start, end),
+        api.getFinancialIntelligence(start, end).catch(() => null),
         api.getDailySales(days),
         api.getTopProducts(10),
         api.getCategoryPerformance(),
       ]);
       setSummary(sumData);
+      setIntelligence(intelData);
       setDailySales(monthStart ? dailyData.filter((d) => d.date >= monthStart) : dailyData);
       setTopProducts(topData);
       setCategories([...catData].sort((a, b) => b.revenue - a.revenue));
@@ -164,6 +172,26 @@ export const AnalyticsPage: React.FC = () => {
     if (dailySales.length <= 35) return 5;
     return 10;
   }, [dailySales.length]);
+
+  const renderDeltaBadge = (delta?: PeriodDelta | null) => {
+    if (!delta || delta.change_pct === null || delta.change_pct === undefined) return null;
+    const isUp = delta.change_pct > 0;
+    const isDown = delta.change_pct < 0;
+    const cls = isUp
+      ? "text-[#6EE7B7] bg-[#6EE7B7]/10 border-[#6EE7B7]/25"
+      : isDown
+      ? "text-[#FB7185] bg-[#FB7185]/10 border-[#FB7185]/25"
+      : "text-[#A1AEBB] bg-white/[0.04] border-white/[0.08]";
+    return (
+      <span
+        className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border tabular-nums whitespace-nowrap ${cls}`}
+        title={`Previous period: ${formatMoney(delta.previous)}`}
+      >
+        {isUp ? "+" : ""}
+        {delta.change_pct.toFixed(1)}% vs prev
+      </span>
+    );
+  };
 
   return (
     <div className="max-w-7xl mx-auto pb-2">
@@ -308,8 +336,11 @@ export const AnalyticsPage: React.FC = () => {
                     {summary.total_invoices_count} {summary.total_invoices_count === 1 ? "bill" : "bills"}
                   </span>
                 </div>
-                <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-                  {formatMoney(summary.net_sales)}
+                <div className="flex items-baseline justify-between gap-2 mt-2">
+                  <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums">
+                    {formatMoney(summary.net_sales)}
+                  </div>
+                  {renderDeltaBadge(intelligence?.revenue_delta)}
                 </div>
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
                   <span>Gross: {formatMoney(summary.gross_sales)}</span>
@@ -356,13 +387,16 @@ export const AnalyticsPage: React.FC = () => {
                     {summary.gross_margin_percent.toFixed(1)}% margin
                   </span>
                 </div>
-                <div
-                  className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
-                    summary.gross_profit >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"
-                  }`}
-                >
-                  {summary.gross_profit >= 0 ? "+" : ""}
-                  {formatMoney(summary.gross_profit)}
+                <div className="flex items-baseline justify-between gap-2 mt-2">
+                  <div
+                    className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums ${
+                      summary.gross_profit >= 0 ? "text-[#7DD3FC]" : "text-[#FB7185]"
+                    }`}
+                  >
+                    {summary.gross_profit >= 0 ? "+" : ""}
+                    {formatMoney(summary.gross_profit)}
+                  </div>
+                  {renderDeltaBadge(intelligence?.gross_profit_delta)}
                 </div>
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
                   <span>Pre-overhead gain</span>
@@ -387,13 +421,16 @@ export const AnalyticsPage: React.FC = () => {
                     {operatingMarginPct.toFixed(1)}% net
                   </span>
                 </div>
-                <div
-                  className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
-                    summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
-                  }`}
-                >
-                  {summary.operating_profit >= 0 ? "+" : ""}
-                  {formatMoney(summary.operating_profit)}
+                <div className="flex items-baseline justify-between gap-2 mt-2">
+                  <div
+                    className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums ${
+                      summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
+                    }`}
+                  >
+                    {summary.operating_profit >= 0 ? "+" : ""}
+                    {formatMoney(summary.operating_profit)}
+                  </div>
+                  {renderDeltaBadge(intelligence?.operating_profit_delta)}
                 </div>
                 <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
                   <span>Overheads: {formatMoney(summary.operating_expenses)}</span>
@@ -489,6 +526,23 @@ export const AnalyticsPage: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* 3B. Financial Analytics v3.0 — Health Banner, Waterfall/Cash/CCC & GMROI */}
+            {intelligence && (
+              <>
+                <FinancialHealthBanner intelligence={intelligence} isKn={isKn} />
+                <PnLWaterfallAndCashCard
+                  intelligence={intelligence}
+                  isKn={isKn}
+                  formatMoney={formatMoney}
+                />
+                <GmroiQuadrantTable
+                  intelligence={intelligence}
+                  isKn={isKn}
+                  formatMoney={formatMoney}
+                />
+              </>
+            )}
 
             {/* 4. Audited Store Income Statement (Cardless P&L Waterfall Ledger) */}
             <div className="px-5 sm:px-7 py-5 border-b border-white/[0.08]">
