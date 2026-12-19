@@ -129,3 +129,62 @@ def test_ai_v3_wysiwys_approval_payload_hash_lock(client_v3: TestClient):
     )
     assert ok.status_code == 200, ok.text
     assert ok.json()["status"] == "EXECUTED"
+
+
+def test_ai_v3_governed_helpers_fuzzy_match_and_param_validation(client_v3: TestClient):
+    from app.smartstock_ai.handlers.shared import (
+        format_inr,
+        ist_today,
+        match_product_from_text,
+        validate_query_parameters,
+    )
+    from app.models.product import Product
+
+    # 1. Indian numbering format
+    assert format_inr(125000) == "₹1,25,000"
+    assert format_inr(-45250.5) == "-₹45,250.50"
+    assert format_inr(999) == "₹999"
+    assert ist_today() is not None
+
+    # 2. Impossible parameter rejection
+    assert validate_query_parameters("What if I give a -200% discount?") is not None
+    assert validate_query_parameters("Forecast sales for -10 days") is not None
+    assert validate_query_parameters("What if I give a 10% discount?") is None
+
+    # 3. End-to-end invalid param rejection via chat endpoint
+    headers = _register_owner(client_v3, "ai_v3_guardrails@smartstock.in")
+    bad_chat = client_v3.post(
+        "/api/v1/ai/chat",
+        headers=headers,
+        json={"message": "What if I give a -200% discount?", "mode": "QUICK_ASSIST", "language": "en"},
+    )
+    assert bad_chat.status_code == 200
+    assert "valid retail range" in bad_chat.json()["assistant_message"]["content"].lower()
+
+    # 4. Financial Analytics v3.0 CFO chip wired into P&L chat + RBAC Cashier block
+    pnl_chat = client_v3.post(
+        "/api/v1/ai/chat",
+        headers=headers,
+        json={"message": "How much profit did I make this month?", "mode": "DEEP_ANALYSIS", "language": "en"},
+    )
+    assert pnl_chat.status_code == 200, pnl_chat.text
+    chips = [c["label"] for c in pnl_chat.json()["assistant_message"]["payload"].get("source_chips", [])]
+    assert any("Financial Analytics v3" in c for c in chips), f"Expected Financial Analytics v3 chip, got {chips}"
+
+    # 5. Fuzzy product resolution ('Colgat' -> 'Colgate Strong Teeth 200g')
+    db = TestingSessionLocal()
+    try:
+        bid = int(headers["X-Business-Id"])
+        db.add(Product(business_id=bid, name="Colgate Strong Teeth 200g", purchase_cost=80.0, selling_price=105.0, current_stock=12.0))
+        db.commit()
+        matched = match_product_from_text(db, bid, "How much Colgat stock do I have?")
+        assert matched is not None and "Colgate" in matched.name
+    finally:
+        db.close()
+
+    # 6. Data-layer RBAC check: Cashier blocked from financial_intelligence
+    from app.smartstock_ai.security.guard import is_tool_allowed
+    assert is_tool_allowed("OWNER", "financial_intelligence") is True
+    assert is_tool_allowed("MANAGER", "financial_intelligence") is True
+    assert is_tool_allowed("CASHIER", "financial_intelligence") is False
+

@@ -7,6 +7,7 @@ from app.smartstock_ai.handlers.shared import (
     TurnState,
     _L,
     approval_to_out,
+    format_inr,
     match_customer_from_text,
     match_product_from_text,
 )
@@ -14,6 +15,7 @@ from app.smartstock_ai.multimodal.language_engine import localize_restriction_no
 from app.smartstock_ai.security.guard import is_tool_allowed
 from app.smartstock_ai.tools.read_tools import (
     tool_cash_till_status,
+    tool_financial_intelligence,
     tool_financial_pnl,
     tool_gstr1_summary,
     tool_khata_receivables,
@@ -307,14 +309,23 @@ def handle_financial_pnl(state: TurnState) -> None:
         state.reply_md = localize_restriction_notice(eff_lang, state.role, _L(eff_lang, "Financial Profit & Expense Reporting", "ಹಣಕಾಸು ಲಾಭ ಮತ್ತು ವೆಚ್ಚ ವರದಿ", "मुनाफा और खर्च रिपोर्टिंग"))
         return
 
+    ok_intel, intel = state.trace.run_tool(
+        "FinancialAnalysisAgent",
+        "financial_intelligence",
+        "Financial Analytics v3 (Cash, GST Reserve, CCC & GMROI)",
+        state.role,
+        lambda: tool_financial_intelligence(state.db, state.ctx, days=days),
+    )
     state.verified_dict["financial_pnl"] = pnl
-    state.trace.add_agent("FinancialAnalysisAgent", f"Computed verified P&L from {pnl['start_date']} to {pnl['end_date']}.")
+    if ok_intel and isinstance(intel, dict):
+        state.verified_dict["financial_intelligence"] = intel
+    state.trace.add_agent("FinancialAnalysisAgent", f"Computed verified P&L & v3 CFO telemetry from {pnl['start_date']} to {pnl['end_date']}.")
     if state.is_deep:
         state.kpis = [
-            AIKpiMetric(label=_L(eff_lang, f"Net Sales ({days}d)", f"ನಿವ್ವಳ ಮಾರಾಟ ({days} ದಿನ)", f"बिक्री ({days} दिन)"), value=f"₹{pnl['net_sales']:,.2f}", delta=f"{pnl['invoices_count']} bills", tone="info"),
-            AIKpiMetric(label=_L(eff_lang, "Gross Profit", "ಒಟ್ಟು ಲಾಭ", "ग्रॉस मुनाफा"), value=f"₹{pnl['gross_profit']:,.2f}", delta=f"{pnl['gross_margin_percent']:.1f}%", tone="positive" if pnl["gross_profit"] > 0 else "neutral"),
-            AIKpiMetric(label=_L(eff_lang, "Operating Expenses", "ಅಂಗಡಿ ವೆಚ್ಚ", "दुकान खर्च"), value=f"₹{pnl['operating_expenses']:,.2f}", tone="warning" if pnl["operating_expenses"] > 0 else "neutral"),
-            AIKpiMetric(label=_L(eff_lang, "Operating Profit", "ನಿವ್ವಳ ಲಾಭ", "शुद्ध मुनाफा"), value=f"₹{pnl['operating_profit']:,.2f}", delta=f"{pnl['net_margin_percent']:.1f}% net", tone="positive" if pnl["operating_profit"] >= 0 else "critical"),
+            AIKpiMetric(label=_L(eff_lang, f"Net Sales ({days}d)", f"ನಿವ್ವಳ ಮಾರಾಟ ({days} ದಿನ)", f"बिक्री ({days} दिन)"), value=format_inr(pnl["net_sales"]), delta=f"{pnl['invoices_count']} bills", tone="info"),
+            AIKpiMetric(label=_L(eff_lang, "Gross Profit", "ಒಟ್ಟು ಲಾಭ", "ग्रॉस मुनाफा"), value=format_inr(pnl["gross_profit"]), delta=f"{pnl['gross_margin_percent']:.1f}%", tone="positive" if pnl["gross_profit"] > 0 else "neutral"),
+            AIKpiMetric(label=_L(eff_lang, "Operating Expenses", "ಅಂಗಡಿ ವೆಚ್ಚ", "दुकान खर्च"), value=format_inr(pnl["operating_expenses"]), tone="warning" if pnl["operating_expenses"] > 0 else "neutral"),
+            AIKpiMetric(label=_L(eff_lang, "Operating Profit", "ನಿವ್ವಳ ಲಾಭ", "शुद्ध मुनाफा"), value=format_inr(pnl["operating_profit"]), delta=f"{pnl['net_margin_percent']:.1f}% net", tone="positive" if pnl["operating_profit"] >= 0 else "critical"),
         ]
         if pnl["daily_trend"]:
             state.charts.append(

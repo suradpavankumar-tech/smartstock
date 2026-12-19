@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import concurrent.futures
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+import difflib
 import hashlib
 import json
+import re
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -174,26 +177,132 @@ def load_recent_chat_history(db: Session, conv_id: int, before_msg_id: int, limi
     return [{"role": m.role, "content": (m.content or "")[:600]} for m in rows]
 
 
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist_now() -> datetime:
+    return datetime.now(IST_TZ)
+
+
+def ist_today() -> date:
+    return ist_now().date()
+
+
+def format_inr(amount: float, decimals: int = 2) -> str:
+    """Formats currency using authentic Indian numbering (e.g. ₹1,25,000 or -₹45,250.50)."""
+    val = float(amount or 0.0)
+    neg = val < 0
+    val = abs(val)
+    if decimals > 0:
+        formatted = f"{val:.{decimals}f}"
+        int_part, frac_part = formatted.split(".")
+    else:
+        int_part = str(int(round(val)))
+        frac_part = ""
+    if len(int_part) > 3:
+        last3 = int_part[-3:]
+        rest = int_part[:-3]
+        groups = []
+        while len(rest) > 2:
+            groups.append(rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.append(rest)
+        groups.reverse()
+        grouped = ",".join(groups) + "," + last3
+    else:
+        grouped = int_part
+    suffix = f".{frac_part}" if (decimals > 0 and frac_part and frac_part != "0" * decimals) else ""
+    return f"{'-' if neg else ''}₹{grouped}{suffix}"
+
+
+def validate_query_parameters(query: str) -> Optional[str]:
+    """Rejects impossible retail parameters cleanly before running tools."""
+    q = (query or "").lower()
+    # Impossible discount percentages (e.g., -200% discount or 150% discount)
+    m_disc = re.search(r"(-?\d+(?:\.\d+)?)\s*%\s*(?:discount|off|price\s*cut|markdown)|(?:discount|off)\s*(?:of|by)?\s*(-?\d+(?:\.\d+)?)\s*%", q)
+    if m_disc:
+        raw_num = m_disc.group(1) or m_disc.group(2)
+        try:
+            pct = float(raw_num)
+            if pct < 0 or pct > 95:
+                return (
+                    f"A **{pct:g}%** discount isn't a valid retail range. "
+                    "Please enter a discount between **1% and 95%** (for example, *'What if I give a 10% discount?'*)."
+                )
+        except ValueError:
+            pass
+
+    # Negative or absurdly long forecast/simulation horizons (e.g., -10 days)
+    m_days = re.search(r"(?:for|next|last|past|over)\s+(-\d+)\s*(?:day|days|week|weeks|month|months)", q)
+    if m_days:
+        bad_days = int(m_days.group(1))
+        return (
+            f"A horizon of **{bad_days} days** is invalid because time horizons must be positive. "
+            "Try a valid range between **1 and 90 days** (for example, *'Forecast demand for the next 14 days'*)."
+        )
+    return None
+
+
+def _fuzzy_token_score(query_tokens: List[str], target_name: str) -> float:
+    t_low = target_name.lower()
+    t_tokens = [w for w in re.findall(r"[a-z0-9]+", t_low) if len(w) >= 3]
+    if not t_tokens or not query_tokens:
+        return 0.0
+    best_per_q = []
+    for qt in query_tokens:
+        best = max((difflib.SequenceMatcher(None, qt, tt).ratio() for tt in t_tokens), default=0.0)
+        if best >= 0.72:
+            best_per_q.append(best)
+    if not best_per_q:
+        return 0.0
+    return sum(best_per_q) / max(1, len(best_per_q)) + 0.05 * min(len(best_per_q), 3)
+
+
 def match_product_from_text(db: Session, business_id: int, text: str) -> Optional[Product]:
     lower = (text or "").lower()
     products = db.query(Product).filter(Product.business_id == business_id, Product.is_archived == False).all()
+    if not products:
+        return None
+    # 1. Exact full product name or SKU substring match
     for p in sorted(products, key=lambda x: len(x.name), reverse=True):
         if p.name.lower() in lower or (p.sku and p.sku.lower() in lower):
             return p
+    # 2. Direct significant word overlap (>=4 chars)
     for p in products:
-        words = [w for w in p.name.lower().split() if len(w) >= 4]
+        words = [w for w in re.findall(r"[a-z0-9]+", p.name.lower()) if len(w) >= 4]
         if words and any(w in lower for w in words):
             return p
-    return None
+    # 3. Fuzzy typo resolution (e.g., 'Colgat' -> 'Colgate Strong Teeth 200g', 'Parle Gg' -> 'Parle-G Gold 100g')
+    stop = {"what", "with", "from", "this", "that", "have", "many", "much", "stock", "price", "sales", "sold", "about", "show", "check", "tell", "unit", "pack", "carton"}
+    q_tokens = [w for w in re.findall(r"[a-z0-9]+", lower) if len(w) >= 3 and w not in stop]
+    best_prod: Optional[Product] = None
+    best_score = 0.0
+    for p in products:
+        sc = _fuzzy_token_score(q_tokens, p.name)
+        if sc > best_score:
+            best_score = sc
+            best_prod = p
+    return best_prod if best_score >= 0.78 else None
 
 
 def match_customer_from_text(db: Session, business_id: int, text: str) -> Optional[Customer]:
     lower = (text or "").lower()
     customers = db.query(Customer).filter(Customer.business_id == business_id).all()
+    if not customers:
+        return None
     for c in sorted(customers, key=lambda x: len(x.name), reverse=True):
         if c.name.lower() in lower:
             return c
-    return None
+    q_tokens = [w for w in re.findall(r"[a-z0-9]+", lower) if len(w) >= 3]
+    best_cust: Optional[Customer] = None
+    best_score = 0.0
+    for c in customers:
+        sc = _fuzzy_token_score(q_tokens, c.name)
+        if sc > best_score:
+            best_score = sc
+            best_cust = c
+    return best_cust if best_score >= 0.80 else None
 
 
 class TraceRecorder:

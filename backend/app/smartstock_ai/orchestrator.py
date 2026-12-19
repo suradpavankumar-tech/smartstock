@@ -29,9 +29,11 @@ from app.smartstock_ai.handlers.shared import (
     approval_to_out,
     can_parallelize_db,
     get_or_create_conversation,
+    ist_now,
     load_active_memories,
     load_recent_chat_history,
     message_to_out,
+    validate_query_parameters,
 )
 from app.smartstock_ai.llm_gateway import maybe_synthesize_with_llm
 from app.smartstock_ai.multimodal.language_engine import (
@@ -45,6 +47,7 @@ from app.smartstock_ai.security.guard import inspect_prompt_security
 _TOOL_TO_SOURCE_CHIP = {
     "sales_summary": ("Live POS Sales", "ACTUAL", "sales-history"),
     "financial_pnl": ("Live P&L Ledger", "ACTUAL", "analytics"),
+    "financial_intelligence": ("Financial Analytics v3 · CFO", "ACTUAL", "analytics"),
     "profit_drop_investigation": ("POS & Margin Audit", "ACTUAL", "analytics"),
     "margin_and_working_capital": ("Inventory & Margin DB", "ACTUAL", "analytics"),
     "khata_receivables": ("Customer Khata Ledger", "ACTUAL", "customers"),
@@ -304,9 +307,14 @@ def run_ai_ultra_turn(
         new_ctx=new_ctx,
     )
 
-    # 3. Dispatch Intent Handler
-    handler = INTENT_HANDLERS.get(intent, handle_general_business_assist)
-    handler(state)
+    # 3. Validate query parameters & dispatch Intent Handler
+    invalid_param_msg = validate_query_parameters(clean_query)
+    if invalid_param_msg:
+        state.reply_md = invalid_param_msg
+        state.verified_dict["parameter_validation_error"] = invalid_param_msg
+    else:
+        handler = INTENT_HANDLERS.get(intent, handle_general_business_assist)
+        handler(state)
 
     if is_deep and memories and not intent.startswith("CONVERSATIONAL_") and intent not in ("SAVE_MEMORY", "GENERAL_GPT_CHAT", "MANAGE_MEMORIES"):
         mem_notes = "; ".join(f"{m.memory_key}: {m.memory_value[:80]}" for m in memories[:3])
@@ -328,6 +336,7 @@ def run_ai_ultra_turn(
         state.follow_ups = state.follow_ups[:2]
 
     # 4. External LLM Synthesis + Groundedness Verification
+    is_hinglish_query = (eff_lang == "hi") and not bool(re.search(r"[\u0900-\u097F]", clean_query))
     final_md, tokens_used, provider_name = maybe_synthesize_with_llm(
         mode=mode,
         language=eff_lang,
@@ -335,6 +344,13 @@ def run_ai_ultra_turn(
         deterministic_summary=state.reply_md,
         verified_evidence=state.verified_dict,
         conversation_history=history_msgs,
+        runtime_context={
+            "current_ist_time": ist_now().strftime("%Y-%m-%d %H:%M IST"),
+            "tenant_id": bid,
+            "business_name": ctx.business.name,
+            "user_role": role,
+            "is_hinglish": is_hinglish_query,
+        },
         on_text_chunk=on_text_chunk,
         cancel_event=cancel_event,
     )

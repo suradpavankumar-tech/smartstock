@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from app.services.analytics_service import (
     get_product_performance,
     get_stock_ageing_report,
 )
+from app.services.financial_intelligence_service import get_financial_intelligence
 from app.services.recommendation_service import calculate_reorder_recommendations
 from app.services.simulator_service import (
     simulate_demand_shock,
@@ -30,15 +31,22 @@ from app.services.simulator_service import (
     simulate_supplier_delay,
 )
 
+_IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist_today() -> date:
+    return datetime.now(_IST_TZ).date()
+
 
 def _month_bounds(anchor: date) -> tuple[date, date]:
+    today_ist = ist_today()
     start = anchor.replace(day=1)
     if start.month == 12:
         next_start = date(start.year + 1, 1, 1)
     else:
         next_start = date(start.year, start.month + 1, 1)
     end = next_start - timedelta(days=1)
-    return start, min(end, date.today()) if anchor.year == date.today().year and anchor.month == date.today().month else end
+    return start, min(end, today_ist) if anchor.year == today_ist.year and anchor.month == today_ist.month else end
 
 
 def tool_workspace_overview(db: Session, ctx: TenantContext) -> Dict[str, Any]:
@@ -101,7 +109,7 @@ def tool_sales_summary(
     yesterday comparison, and optional per-product comparison & next-7-day stock runway.
     """
     bid = ctx.business.id
-    today = date.today()
+    today = ist_today()
     yesterday = today - timedelta(days=1)
 
     today_sum = get_financial_summary(db, bid, start_date=today, end_date=today)
@@ -237,6 +245,12 @@ def tool_sales_summary(
         "overall_top_by_qty": overall_top_qty,
         "product_comparison": product_comparison,
         "data_type": "ACTUAL",
+        "_meta": {
+            "date_range_used": f"{period_sum.start_date.isoformat()} to {period_sum.end_date.isoformat()}",
+            "records_scanned": period_sum.total_invoices_count,
+            "formula_used": "Net Sales = Gross Billings - Discounts - Partial Returns (COMPLETED invoices)",
+            "timezone": "IST (UTC+5:30)",
+        },
     }
 
 
@@ -248,7 +262,7 @@ def tool_financial_pnl(
     end_date: Optional[date] = None,
 ) -> Dict[str, Any]:
     bid = ctx.business.id
-    end_d = end_date or date.today()
+    end_d = end_date or ist_today()
     start_d = start_date or (end_d - timedelta(days=days - 1))
     summary = get_financial_summary(db, bid, start_date=start_d, end_date=end_d)
     trend = get_daily_sales_trend(db, bid, days=min(30, max(7, days)))
@@ -291,7 +305,36 @@ def tool_financial_pnl(
         "expense_breakdown": expense_breakdown,
         "daily_trend": [pt.model_dump() for pt in trend],
         "data_type": "ACTUAL",
+        "_meta": {
+            "date_range_used": f"{summary.start_date.isoformat()} to {summary.end_date.isoformat()}",
+            "records_scanned": summary.total_invoices_count + len(expense_breakdown),
+            "formula_used": "Operating Profit = (Gross Sales - Discounts - Returns - COGS) - Operating Expenses",
+            "timezone": "IST (UTC+5:30)",
+        },
     }
+
+
+def tool_financial_intelligence(
+    db: Session,
+    ctx: TenantContext,
+    days: int = 30,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> Dict[str, Any]:
+    """Governed Financial Analytics v3.0 tool (Waterfall, Cash/Khata, GST Reserve, CCC, RBI Khata Ageing, GMROI)."""
+    bid = ctx.business.id
+    end_d = end_date or ist_today()
+    start_d = start_date or (end_d - timedelta(days=max(1, days) - 1))
+    intel = get_financial_intelligence(db, bid, start_date=start_d, end_date=end_d)
+    out = intel.model_dump()
+    out["data_type"] = "ACTUAL"
+    out["_meta"] = {
+        "date_range_used": f"{intel.start_date.isoformat()} to {intel.end_date.isoformat()}",
+        "records_scanned": len(intel.gmroi_skus) + sum(pm.invoice_count for pm in intel.payment_modes),
+        "formula_used": "CCC = DIO + DSO - DPO; GST Reserve = max(0, Output GST - PO ITC); GMROI = Annualized GP / Stock Value",
+        "timezone": "IST (UTC+5:30)",
+    }
+    return out
 
 
 def _period_product_profit(db: Session, bid: int, start_d: date, end_d: date) -> Dict[int, Dict[str, Any]]:
@@ -336,7 +379,7 @@ def tool_profit_drop_investigation(db: Session, ctx: TenantContext) -> Dict[str,
     if monthly boundary comparison has less previous-month data) to decompose profit drivers.
     """
     bid = ctx.business.id
-    today = date.today()
+    today = ist_today()
     curr_m_start, curr_m_end = _month_bounds(today)
     prev_m_anchor = curr_m_start - timedelta(days=1)
     prev_m_start, prev_m_end = _month_bounds(prev_m_anchor)
