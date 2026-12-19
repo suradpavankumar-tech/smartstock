@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, Generator
+from typing import Any, Callable, Dict, List, Optional, Generator
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.dependencies import TenantContext
 from app.models.ai import AIMessage, AITask, utc_now
 from app.models.business import Business, BusinessMembership
 from app.models.user import User
-from app.schemas.ai_ultra import AIChatResponse, AIKpiMetric, AIMessagePayload
+from app.schemas.ai_ultra import AIChatResponse, AIKpiMetric, AIMessagePayload, AISourceChip
 from app.smartstock_ai.evaluations.eval_runner import (
     record_turn_evaluation,
     verify_turn_groundedness,
@@ -39,6 +40,86 @@ from app.smartstock_ai.multimodal.language_engine import (
     normalize_multilingual_query,
 )
 from app.smartstock_ai.security.guard import inspect_prompt_security
+
+
+_TOOL_TO_SOURCE_CHIP = {
+    "sales_summary": ("Live POS Sales", "ACTUAL", "sales-history"),
+    "financial_pnl": ("Live P&L Ledger", "ACTUAL", "analytics"),
+    "profit_drop_investigation": ("POS & Margin Audit", "ACTUAL", "analytics"),
+    "margin_and_working_capital": ("Inventory & Margin DB", "ACTUAL", "analytics"),
+    "khata_receivables": ("Customer Khata Ledger", "ACTUAL", "customers"),
+    "cash_till_status": ("Cash Drawer Register", "ACTUAL", "pos"),
+    "inventory_lookup": ("Live Inventory DB", "ACTUAL", "inventory"),
+    "expiring_batches": ("FEFO Batch Tracker", "ACTUAL", "stock-ageing"),
+    "supplier_price_comparison": ("Supplier Purchase History", "ACTUAL", "suppliers"),
+    "gstr1_summary": ("GST / GSTR-1 Ledger", "ACTUAL", "sales-history"),
+    "demand_forecast": ("Forecast v3 · SBC/Ridge", "FORECAST", "forecasting"),
+    "predictive_snapshot": ("Forecast v3 · SBC/Ridge", "FORECAST", "forecasting"),
+    "what_if_simulation": ("Simulator v3 · 500 MC", "HYPOTHETICAL_SIMULATION", "simulator"),
+    "reorder_recommendations": ("Reorder Engine", "FORECAST", "reorder"),
+    "create_purchase_order": ("PO Approval Guard", "ACTUAL", "purchases"),
+    "record_khata_payment": ("Khata Approval Guard", "ACTUAL", "customers"),
+    "record_expense": ("Expense Approval Guard", "ACTUAL", "expenses"),
+    "adjust_stock": ("Stock Approval Guard", "ACTUAL", "inventory"),
+    "update_price": ("Price Approval Guard", "ACTUAL", "products"),
+}
+
+
+def _build_source_chips(
+    tool_traces: List[Any],
+    intent: str,
+    data_quality: Optional[str],
+    eff_lang: str,
+) -> List[AISourceChip]:
+    """Derives compact verifiable DB-source chips from executed tools (CHI 2025 appropriate-reliance pattern)."""
+    chips: List[AISourceChip] = []
+    seen: set[str] = set()
+    for tr in tool_traces or []:
+        tname = str(getattr(tr, "tool_name", "") or "").lower()
+        if getattr(tr, "status", "") != "COMPLETED":
+            continue
+        meta = _TOOL_TO_SOURCE_CHIP.get(tname)
+        if not meta:
+            continue
+        label, dtype, tab = meta
+        if label in seen:
+            continue
+        seen.add(label)
+        chips.append(
+            AISourceChip(
+                label=label,
+                detail=getattr(tr, "summary", None),
+                data_type=dtype,
+                target_tab=tab,
+            )
+        )
+    if not chips and intent == "WHAT_IF_SIMULATION":
+        chips.append(
+            AISourceChip(
+                label="Simulator v3 · 500 MC",
+                data_type="HYPOTHETICAL_SIMULATION",
+                target_tab="simulator",
+            )
+        )
+    return chips[:4]
+
+
+def _build_spoken_summary(markdown_text: str) -> Optional[str]:
+    """Extracts a crisp 1–2 sentence plain-text summary for low-friction Kirana voice playback."""
+    if not markdown_text:
+        return None
+    cleaned = re.sub(r"```[\s\S]*?```", " ", markdown_text)
+    cleaned = re.sub(r"\|[^\n]+\|", " ", cleaned)
+    cleaned = re.sub(r"^#+\s*", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"[*_`>#\[\]]+", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return None
+    sentences = re.split(r"(?<=[.!?।])\s+", cleaned)
+    brief = " ".join(sentences[:2]).strip()
+    if len(brief) > 260:
+        brief = brief[:257].rsplit(" ", 1)[0].rstrip(",;:") + "."
+    return brief
 
 
 def _blocked_turn_response(
@@ -258,11 +339,14 @@ def run_ai_ultra_turn(
         cancel_event=cancel_event,
     )
 
+    source_chips = _build_source_chips(trace.tool_traces, intent, state.data_quality, eff_lang)
+
     payload = AIMessagePayload(
         kpis=state.kpis,
         charts=state.charts,
         tables=state.tables,
         evidence=state.evidence,
+        source_chips=source_chips,
         assumptions=state.assumptions,
         recommendations=state.recommendations,
         agents_involved=trace.agent_traces,
@@ -295,6 +379,10 @@ def run_ai_ultra_turn(
             payload_dict=payload_dump,
             tool_traces=[t.model_dump() for t in trace.tool_traces],
         )
+
+    # Compute spoken_summary strictly AFTER groundedness verification / fallback
+    payload.spoken_summary = _build_spoken_summary(final_md)
+    payload_dump = payload.model_dump()
 
     elapsed_ms = max(1, int((time.perf_counter() - started) * 1000))
     task.status = "PENDING_APPROVAL" if state.approval_ids else "COMPLETED"

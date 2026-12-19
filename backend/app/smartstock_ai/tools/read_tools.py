@@ -886,18 +886,61 @@ def tool_what_if_scenario(
     param_value: float,
     product_id: Optional[int] = None,
 ) -> Dict[str, Any]:
+    """Runs What-If Simulator v3.0 (500-run Monte Carlo + Khata CCC) and maps both v3 & legacy keys."""
+    from app.schemas.simulator import UnifiedSimulationRequest
+    from app.services.simulator_service import run_unified_simulation
+
     bid = ctx.business.id
+    req_kwargs: Dict[str, Any] = {
+        "horizon_days": 30,
+        "trials": 500,
+        "product_id": product_id,
+    }
     if scenario_kind == "SUPPLIER_DELAY":
-        res = simulate_supplier_delay(db, bid, delay_days=max(1, int(round(param_value))))
+        req_kwargs["supplier_delay_days"] = max(1, min(30, int(round(abs(param_value)))))
+        req_kwargs["horizon_days"] = 14
     elif scenario_kind == "DEMAND_SHOCK":
-        res = simulate_demand_shock(db, bid, demand_change_percent=param_value)
+        req_kwargs["demand_change_percent"] = max(-80.0, min(200.0, float(param_value)))
     else:
-        res = simulate_price_elasticity(db, bid, product_id=product_id, price_change_percent=param_value)
-    res["data_type"] = "HYPOTHETICAL_SIMULATION"
-    res["non_guarantee_disclaimer"] = (
-        "Simulated what-if projection based on current catalog margins, velocity, and elasticity assumptions — not guaranteed actual results."
-    )
-    return res
+        req_kwargs["price_change_percent"] = max(-50.0, min(50.0, float(param_value)))
+
+    sim_v3 = run_unified_simulation(db, bid, UnifiedSimulationRequest(**req_kwargs))
+    verdict_tip = sim_v3.action_tips[0] if sim_v3.action_tips else sim_v3.verdict_summary
+
+    return {
+        # Legacy-compatible keys
+        "stockout_products_count": sim_v3.stockout_items_count,
+        "total_potential_lost_revenue": round(sim_v3.lost_sales_from_stockouts, 2),
+        "critical_lines_count": sim_v3.stockout_items_count,
+        "total_capital_needed_for_reorder": round(sim_v3.cash_flow.upfront_cash_needed, 2),
+        "projected_additional_profit": round(sim_v3.profit.delta_expected, 2),
+        "total_baseline_monthly_profit": round(sim_v3.profit.baseline, 2),
+        "total_simulated_monthly_profit": round(sim_v3.profit.p50_expected, 2),
+        "total_baseline_monthly_revenue": round(sim_v3.revenue_baseline, 2),
+        "total_simulated_monthly_revenue": round(sim_v3.revenue_expected, 2),
+        "monthly_profit_delta": round(sim_v3.profit.delta_expected, 2),
+        "elasticity_coefficient": sim_v3.diagnostics.avg_elasticity_applied,
+        "recommendation": verdict_tip,
+        "assumptions": sim_v3.assumptions_note,
+        # v3.0 Monte Carlo + Khata CCC fields
+        "engine_version": sim_v3.diagnostics.engine_version,
+        "verdict": sim_v3.verdict,
+        "verdict_title": sim_v3.verdict_title,
+        "verdict_summary": sim_v3.verdict_summary,
+        "break_even_warning": sim_v3.break_even_warning,
+        "profit_p10": round(sim_v3.profit.p10_worst, 2),
+        "profit_p50": round(sim_v3.profit.p50_expected, 2),
+        "profit_p90": round(sim_v3.profit.p90_best, 2),
+        "profit_delta_percent": sim_v3.profit.delta_percent,
+        "stockout_out_of_10": sim_v3.stockout_out_of_10,
+        "spoilage_loss": round(sim_v3.spoilage_loss, 2),
+        "cash_tight_out_of_10": sim_v3.cash_flow.cash_tight_out_of_10,
+        "cash_status": sim_v3.cash_flow.cash_status,
+        "data_type": "HYPOTHETICAL_SIMULATION",
+        "non_guarantee_disclaimer": (
+            "Simulated across 500 Monte Carlo runs using your live POS velocity, FEFO batches, and Khata ledger — not guaranteed actual results."
+        ),
+    }
 
 
 def tool_audit_and_anomalies(db: Session, ctx: TenantContext) -> Dict[str, Any]:

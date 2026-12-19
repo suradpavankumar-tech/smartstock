@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import math
@@ -927,14 +928,24 @@ def _execute_action_domain_writes(
     raise HTTPException(status_code=400, detail=f"Unsupported approval action type: {action_type}")
 
 
+def _compute_payload_hash(business_id: int, action_type: str, payload_json: Optional[str]) -> str:
+    try:
+        parsed = json.loads(payload_json or "{}")
+        canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"), default=str)
+    except Exception:
+        canonical = str(payload_json or "{}")
+    return hashlib.sha256(f"{business_id}:{action_type}:{canonical}".encode("utf-8")).hexdigest()[:16]
+
+
 def execute_approved_action(
     db: Session,
     ctx: TenantContext,
     approval: AIApproval,
     decision_note: Optional[str] = None,
     edited_payload: Optional[Dict[str, Any]] = None,
+    expected_payload_hash: Optional[str] = None,
 ) -> AIApproval:
-    """Executes an approved AIAction atomically, idempotently, and with full audit logging."""
+    """Executes an approved AIAction atomically, idempotently, and with WYSIWYS consent-hash verification."""
     approval_id = approval.id
     approval_business_id = approval.business_id
     approval_action_type = approval.action_type
@@ -972,6 +983,15 @@ def execute_approved_action(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Cannot approve an already rejected request",
             )
+
+        # WYSIWYS consent integrity check: verify the approved payload matches what was shown to the user
+        if expected_payload_hash and not edited_payload:
+            actual_hash = _compute_payload_hash(current.business_id, current.action_type, current.payload_json)
+            if expected_payload_hash.strip() != actual_hash:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Approval payload changed since preview. Please refresh and confirm the updated draft.",
+                )
 
         effective_payload = _prepare_and_validate_payload(
             current.action_type,

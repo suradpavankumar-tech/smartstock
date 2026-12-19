@@ -208,7 +208,7 @@ def detect_compound_tasks(normalized_query: str, has_doc: bool, mode: str) -> Li
     if has_top_seller_q or has_period_sales_only:
         tasks.append("sales_summary")
 
-    if "sales_summary" not in tasks and not has_profit_drop and (
+    if "sales_summary" not in tasks and "propose_expense" not in tasks and not has_profit_drop and (
         any(k in q_no_velocity for k in ["profit", "p&l", "revenue", "sales", "expense", "opex", "income", "ebitda"])
         or ("margin" in q and not has_working_cap)
     ):

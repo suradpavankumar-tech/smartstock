@@ -622,7 +622,7 @@ interface AiApprovalCardProps {
   approval: AIApproval;
   userRole: string;
   language?: string;
-  onApprove: (approvalId: number, note?: string) => Promise<void>;
+  onApprove: (approvalId: number, note?: string, expectedPayloadHash?: string) => Promise<void>;
   onReject: (approvalId: number, note?: string) => Promise<void>;
 }
 
@@ -658,7 +658,7 @@ export const AiApprovalCard: React.FC<AiApprovalCardProps> = ({
     setErrorMsg(null);
     try {
       if (kind === "approve") {
-        await onApprove(approval.id, note.trim() || undefined);
+        await onApprove(approval.id, note.trim() || undefined, approval.payload_hash || undefined);
       } else {
         await onReject(approval.id, note.trim() || undefined);
       }

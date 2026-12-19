@@ -850,11 +850,16 @@ class ApiService {
   async approveAiAction(
     approvalId: number,
     note?: string,
-    editedPayload?: Record<string, unknown>
+    editedPayload?: Record<string, unknown>,
+    expectedPayloadHash?: string
   ): Promise<AIApproval> {
     return this.request(`/ai/approvals/${approvalId}/approve`, {
       method: "POST",
-      body: JSON.stringify({ note, edited_payload: editedPayload }),
+      body: JSON.stringify({
+        note,
+        edited_payload: editedPayload,
+        expected_payload_hash: expectedPayloadHash,
+      }),
     });
   }
 

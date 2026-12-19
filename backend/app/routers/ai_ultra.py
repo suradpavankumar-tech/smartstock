@@ -137,7 +137,7 @@ def get_ai_runtime(
     )
     return AIRuntimeOut(
         assistant_name="SmartStock AI Ultra",
-        version="2.0.0",
+        version="3.0.0",
         workspace_name=ctx.business.name,
         role=role,
         active_provider=llm["active_provider"],
@@ -367,7 +367,14 @@ def approve_ai_action(
     appr = db.query(AIApproval).filter(AIApproval.id == approval_id, AIApproval.business_id == ctx.business.id).first()
     if not appr:
         raise HTTPException(status_code=404, detail="Approval request not found")
-    updated = execute_approved_action(db, ctx, appr, decision_note=req.note, edited_payload=req.edited_payload)
+    updated = execute_approved_action(
+        db,
+        ctx,
+        appr,
+        decision_note=req.note,
+        edited_payload=req.edited_payload,
+        expected_payload_hash=req.expected_payload_hash,
+    )
     return approval_to_out(updated)
 
 

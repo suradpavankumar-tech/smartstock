@@ -77,6 +77,13 @@ class AIActionShortcut(BaseModel):
     mode: Optional[AIModeType] = None
 
 
+class AISourceChip(BaseModel):
+    label: str
+    detail: Optional[str] = None
+    data_type: Literal["ACTUAL", "FORECAST", "HYPOTHETICAL_SIMULATION"] = "ACTUAL"
+    target_tab: Optional[str] = None
+
+
 class AIApprovalOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -89,6 +96,7 @@ class AIApprovalOut(BaseModel):
     summary: str
     preview: Dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str
+    payload_hash: Optional[str] = None
     status: str
     decision_note: Optional[str] = None
     execution_result: Optional[Dict[str, Any]] = None
@@ -123,6 +131,8 @@ class AIMessagePayload(BaseModel):
     charts: List[AIChartSpec] = Field(default_factory=list)
     tables: List[AITableSpec] = Field(default_factory=list)
     evidence: List[AIEvidenceItem] = Field(default_factory=list)
+    source_chips: List[AISourceChip] = Field(default_factory=list)
+    spoken_summary: Optional[str] = None
     assumptions: List[str] = Field(default_factory=list)
     recommendations: List[str] = Field(default_factory=list)
     agents_involved: List[AISpecialistTrace] = Field(default_factory=list)
@@ -175,6 +185,7 @@ class AIApprovalDecisionRequest(BaseModel):
 
     note: Optional[str] = Field(default=None, max_length=500)
     edited_payload: Optional[Dict[str, Any]] = None
+    expected_payload_hash: Optional[str] = Field(default=None, max_length=64)
 
 
 class AIMemoryCreate(BaseModel):

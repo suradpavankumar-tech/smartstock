@@ -835,6 +835,13 @@ export interface AIApprovalExecutionResult {
   [key: string]: unknown;
 }
 
+export interface AISourceChip {
+  label: string;
+  detail?: string | null;
+  data_type: "ACTUAL" | "FORECAST" | "HYPOTHETICAL_SIMULATION" | string;
+  target_tab?: string | null;
+}
+
 export interface AIApproval {
   id: number;
   business_id: number;
@@ -845,6 +852,7 @@ export interface AIApproval {
   summary: string;
   preview: AIApprovalPreview;
   idempotency_key: string;
+  payload_hash?: string | null;
   status: "PENDING" | "EXECUTING" | "EXECUTED" | "REJECTED" | "FAILED" | string;
   decision_note?: string | null;
   execution_result?: AIApprovalExecutionResult | null;
@@ -871,6 +879,8 @@ export interface AIMessagePayload {
   charts: AIChartSpec[];
   tables: AITableSpec[];
   evidence: AIEvidenceItem[];
+  source_chips?: AISourceChip[];
+  spoken_summary?: string | null;
   assumptions: string[];
   recommendations: string[];
   agents_involved: AISpecialistTrace[];

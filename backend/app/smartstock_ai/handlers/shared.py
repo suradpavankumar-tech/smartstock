@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import concurrent.futures
 from dataclasses import dataclass, field
+import hashlib
 import json
 import threading
 import time
@@ -47,6 +48,17 @@ def _L(lang: str, en: str, kn: str, hi: Optional[str] = None) -> str:
     return en
 
 
+def compute_approval_payload_hash(business_id: int, action_type: str, payload_json: Optional[str]) -> str:
+    """Deterministic SHA-256 consent-integrity lock (WYSIWYS) bound to tenant, action, and exact payload."""
+    try:
+        parsed = json.loads(payload_json or "{}")
+        canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"), default=str)
+    except Exception:
+        canonical = str(payload_json or "{}")
+    raw = f"{business_id}:{action_type}:{canonical}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
 def approval_to_out(a: AIApproval) -> AIApprovalOut:
     try:
         preview = json.loads(a.preview_json or "{}")
@@ -66,6 +78,7 @@ def approval_to_out(a: AIApproval) -> AIApprovalOut:
         summary=a.summary,
         preview=preview,
         idempotency_key=a.idempotency_key,
+        payload_hash=compute_approval_payload_hash(a.business_id, a.action_type, a.payload_json),
         status=a.status,
         decision_note=a.decision_note,
         execution_result=exec_res,

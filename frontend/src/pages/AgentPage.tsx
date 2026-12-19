@@ -43,6 +43,7 @@ interface SpeechRecognitionWindow extends Window {
 import { useLanguage } from "../context/LanguageContext";
 import { NavItemKey } from "../components/Sidebar";
 import {
+  AIBriefing,
   AIConversation,
   AIDocument,
   AILanguageType,
@@ -60,32 +61,15 @@ import {
   AiReasoningDrawer,
   FormattedAiMarkdown,
 } from "../components/ai/AiVisuals";
+import { MorningBriefingStrip } from "../features/ai/MorningBriefingStrip";
+import { SourceChipsBar } from "../features/ai/SourceChipsBar";
 
 interface AgentPageProps {
   onNavigateTab?: (tab: NavItemKey) => void;
   externalPromptRequest?: { text: string; mode?: AIModeType; nonce: number } | null;
 }
 
-const NORMAL_STARTERS: string[] = [
-  "How much profit did I make this month?",
-  "ಈ ತಿಂಗಳ ಲಾಭ ಎಷ್ಟು?",
-  "Check low stock & prepare a PO draft",
-  "How can I attract more customers?",
-];
 
-const DEEP_STARTERS: string[] = [
-  "Analyze my store in depth",
-  "Why did my profit change recently?",
-  "Highest margins & working capital lockup",
-  "7-day demand forecast & supplier comparison",
-];
-
-const KANNADA_STARTERS: string[] = [
-  "ಈ ತಿಂಗಳ ಲಾಭ ಎಷ್ಟು?",
-  "ಕಡಿಮೆ ಸ್ಟಾಕ್ ನೋಡಿ ಖರೀದಿ ಆರ್ಡರ್ ಡ್ರಾಫ್ಟ್ ಮಾಡಿ",
-  "ನನ್ನ ಅಂಗಡಿಯಲ್ಲಿ ಹೆಚ್ಚು ಗ್ರಾಹಕರನ್ನು ಆಕರ್ಷಿಸುವುದು ಹೇಗೆ?",
-  "ನನ್ನ ಅಂಗಡಿಯ ಸಂಪೂರ್ಣ ವಿಶ್ಲೇಷಣೆ ತೋರಿಸಿ",
-];
 
 export const AgentPage: React.FC<AgentPageProps> = ({
   onNavigateTab,
@@ -101,8 +85,10 @@ export const AgentPage: React.FC<AgentPageProps> = ({
   );
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
 
-  // Runtime & Error State
+  // Runtime, Proactive Briefing & Error State
   const [runtime, setRuntime] = useState<AIRuntime | null>(null);
+  const [briefing, setBriefing] = useState<AIBriefing | null>(null);
+  const [briefingLoading, setBriefingLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // ChatGPT Mode (Normal | Deep) & Language State
@@ -153,6 +139,25 @@ export const AgentPage: React.FC<AgentPageProps> = ({
       setLoadError(getErrorMessage(err, "Unable to connect to SmartStock AI"));
     }
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadBriefing = async () => {
+      setBriefingLoading(true);
+      try {
+        const b = await api.getAiBriefing();
+        if (!cancelled) setBriefing(b);
+      } catch {
+        // Non-blocking: chat works even if briefing fails
+      } finally {
+        if (!cancelled) setBriefingLoading(false);
+      }
+    };
+    void loadBriefing();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentBusiness?.id]);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -557,9 +562,13 @@ export const AgentPage: React.FC<AgentPageProps> = ({
     void refreshRuntime();
   };
 
-  const handleApproveAction = async (approvalId: number, note?: string) => {
+  const handleApproveAction = async (
+    approvalId: number,
+    note?: string,
+    expectedPayloadHash?: string
+  ) => {
     try {
-      const updated = await api.approveAiAction(approvalId, note);
+      const updated = await api.approveAiAction(approvalId, note, undefined, expectedPayloadHash);
       syncUpdatedApproval(updated);
     } catch (err) {
       const latest = await api.getAiApprovals().catch(() => [] as AIApproval[]);
@@ -593,12 +602,7 @@ export const AgentPage: React.FC<AgentPageProps> = ({
 
   const shopName = runtime?.workspace_name || currentBusiness?.name || "your store";
 
-  const starterList =
-    aiLang === "kn"
-      ? KANNADA_STARTERS
-      : aiMode === "DEEP_ANALYSIS"
-      ? DEEP_STARTERS
-      : NORMAL_STARTERS;
+
 
   return (
     <div className="max-w-7xl mx-auto">
@@ -763,37 +767,29 @@ export const AgentPage: React.FC<AgentPageProps> = ({
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
             <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
               {messages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center max-w-2xl mx-auto text-center space-y-7 py-6">
-                  <div className="space-y-3">
-                    <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center mx-auto mb-3">
+                <div className="min-h-full flex flex-col items-center justify-center max-w-3xl mx-auto text-center space-y-6 py-4">
+                  <div className="space-y-2">
+                    <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center mx-auto mb-2">
                       <Sparkles className="w-5 h-5" />
                     </div>
                     <h1 className="text-xl sm:text-2xl font-bold text-[#F8FAFC] tracking-tight">
-                      {aiLang === "kn"
+                      {aiLang === "kn" || appLanguage === "kn"
                         ? "ನಾನು ನಿಮಗೆ ಇಂದು ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?"
-                        : "What can I help with?"}
+                        : "What can I help with today?"}
                     </h1>
-                    <p className="text-xs sm:text-sm text-[#A1AEBB] max-w-md mx-auto leading-relaxed">
-                      {aiLang === "kn"
-                        ? "ಕನ್ನಡ, English ಅಥವಾ हिन्दी ಯಲ್ಲಿ ಸಹಜವಾಗಿ ಕೇಳಿ — ಸರಳ ಉತ್ತರಗಳಿಗೆ Normal ಅಥವಾ ಆಳವಾದ ವಿಶ್ಲೇಷಣೆಗೆ Deep ಬಳಸಿ."
-                        : "Chat naturally in English, ಕನ್ನಡ, or हिन्दी. Use Normal for direct answers or Deep for full SmartStock store intelligence."}
+                    <p className="text-xs sm:text-sm text-[#A1AEBB] max-w-lg mx-auto leading-relaxed">
+                      {aiLang === "kn" || appLanguage === "kn"
+                        ? "ನಿಮ್ಮ ಲೈವ್ POS, ಖಾತಾ, ಮುನ್ಸೂಚನೆ v3 ಮತ್ತು 500-ರನ್ ಸಿಮ್ಯುಲೇಟರ್ ಸಂಪರ್ಕದಲ್ಲಿದೆ — ಕೆಳಗೆ ಒತ್ತಿ ಅಥವಾ ಕೇಳಿ."
+                        : "Connected to your live POS, Khata, Forecast v3, and 500-run Simulator. Tap a card or ask in English, ಕನ್ನಡ, or हिन्दी."}
                     </p>
                   </div>
 
-                  {/* 4 Clean Conversational Suggestions */}
-                  <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
-                    {starterList.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        onClick={() => void sendMessage(prompt)}
-                        className="px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] hover:border-[#5EEAD4]/40 text-xs sm:text-[13px] text-[#E2E8F0] hover:text-[#F8FAFC] flex items-center justify-between gap-2 transition-all group"
-                      >
-                        <span className="truncate">{prompt}</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-[#A1AEBB]/60 group-hover:text-[#6EE7B7] shrink-0 transition-colors" />
-                      </button>
-                    ))}
-                  </div>
+                  <MorningBriefingStrip
+                    briefing={briefing}
+                    loading={briefingLoading}
+                    isKn={aiLang === "kn" || appLanguage === "kn"}
+                    onQuickAsk={(prompt, mode) => void sendMessage(prompt, mode)}
+                  />
                 </div>
               ) : (
                 <div className="max-w-3xl mx-auto space-y-6">
@@ -812,6 +808,10 @@ export const AgentPage: React.FC<AgentPageProps> = ({
 
                         <div className="flex-1 min-w-0 space-y-3.5">
                           <FormattedAiMarkdown content={msg.content} />
+                          <SourceChipsBar
+                            chips={msg.payload?.source_chips}
+                            onNavigateTab={onNavigateTab}
+                          />
 
                           {/* Rich Analytics, Charts, Tables & Agent Traces ONLY in Deep Mode */}
                           {(msg.mode === "DEEP_ANALYSIS" || msg.mode === "AGENT") && (
@@ -916,7 +916,13 @@ export const AgentPage: React.FC<AgentPageProps> = ({
                             {hasSpeechOutput && (
                               <button
                                 type="button"
-                                onClick={() => speakText(msg.id, msg.content, msg.language)}
+                                onClick={() =>
+                                  speakText(
+                                    msg.id,
+                                    msg.payload?.spoken_summary || msg.content,
+                                    msg.language
+                                  )
+                                }
                                 className="hover:text-[#6EE7B7] inline-flex items-center gap-1 transition-colors"
                               >
                                 <Volume2 className="w-3 h-3" />

@@ -537,36 +537,48 @@ def handle_what_if_simulation(state: TurnState) -> None:
     state.trace.add_agent("BusinessStrategyAgent", f"Simulated {kind} ({val}) with explicit elasticity/velocity assumptions.")
     state.trace.add_agent("ForecastingAgent", "Evaluated baseline daily burn rate against hypothetical shift.")
     state.assumptions = [sim.get("assumptions", f"Scenario parameter: {val}"), sim.get("non_guarantee_disclaimer", "Simulated estimate only.")]
+    verdict_badge = sim.get("verdict", "CAREFUL")
+    be_warn = sim.get("break_even_warning")
+    p10 = sim.get("profit_p10", sim["total_simulated_monthly_profit"])
+    p50 = sim.get("profit_p50", sim["total_simulated_monthly_profit"])
+    p90 = sim.get("profit_p90", sim["total_simulated_monthly_profit"])
+    cash_tight = sim.get("cash_tight_out_of_10", 0)
+    warn_line_en = f"\n\n> **Margin Warning:** {be_warn}" if be_warn else ""
+    warn_line_kn = f"\n\n> **ಲಾಭ ಎಚ್ಚರಿಕೆ:** {translate_text(be_warn, 'kn')}" if be_warn else ""
+
     if kind == "SUPPLIER_DELAY":
         if state.is_deep:
             state.kpis = [
+                AIKpiMetric(label=_L(eff_lang, "Verdict", "ತೀರ್ಮಾನ", "निर्णय"), value=verdict_badge, tone="positive" if verdict_badge == "SAFE" else ("critical" if verdict_badge == "RISKY" else "warning"), data_type="HYPOTHETICAL_SIMULATION"),
                 AIKpiMetric(label=_L(eff_lang, "At-Risk SKUs", "ಅಪಾಯದಲ್ಲಿರುವ ವಸ್ತುಗಳು", "प्रभावित आइटम"), value=str(sim["stockout_products_count"]), tone="critical" if sim["stockout_products_count"] > 0 else "positive", data_type="HYPOTHETICAL_SIMULATION"),
                 AIKpiMetric(label=_L(eff_lang, "Potential Lost Sales", "ಸಂಭಾವ್ಯ ಮಾರಾಟ ನಷ್ಟ", "संभावित नुकसान"), value=f"₹{sim['total_potential_lost_revenue']:,.2f}", tone="warning", data_type="HYPOTHETICAL_SIMULATION"),
             ]
         state.reply_md = _L(
             eff_lang,
-            f"If supplier deliveries are delayed by **+{int(val)} day(s)**: **{sim['stockout_products_count']}** item(s) risk running out, exposing up to **₹{sim['total_potential_lost_revenue']:,.2f}** in estimated sales.\n\n{sim['recommendation']}",
-            f"ಸರಬರಾಜು **+{int(val)} ದಿನ** ತಡವಾದರೆ **{sim['stockout_products_count']}** ವಸ್ತುಗಳು ಖಾಲಿಯಾಗುವ ಅಪಾಯವಿದೆ (ಅಂದಾಜು **₹{sim['total_potential_lost_revenue']:,.2f}** ಮಾರಾಟ ನಷ್ಟವಾಗಬಹುದು).\n\n{translate_text(sim['recommendation'], 'kn')}",
-            f"यदि सप्लाई **+{int(val)} दिन** लेट होती है, तो **{sim['stockout_products_count']}** प्रोडक्ट्स खत्म हो सकते हैं (अनुमानित बिक्री असर **₹{sim['total_potential_lost_revenue']:,.2f}**)।",
+            f"**[{verdict_badge}]** If supplier deliveries are delayed by **+{int(abs(val))} day(s)** (500-run Monte Carlo): **{sim['stockout_products_count']}** item(s) risk running out, exposing up to **₹{sim['total_potential_lost_revenue']:,.2f}** in lost sales. Expected profit range: **₹{p10:,.0f}–₹{p90:,.0f}** (cash tight in **{cash_tight}/10 runs**).\n\n{sim['recommendation']}{warn_line_en}",
+            f"**[{verdict_badge}]** ಸರಬರಾಜು **+{int(abs(val))} ದಿನ** ತಡವಾದರೆ (500 ರನ್ ಸಿಮ್ಯುಲೇಶನ್) **{sim['stockout_products_count']}** ವಸ್ತುಗಳು ಖಾಲಿಯಾಗುವ ಅಪಾಯವಿದೆ (ಅಂದಾಜು **₹{sim['total_potential_lost_revenue']:,.2f}** ಮಾರಾಟ ನಷ್ಟ). ಲಾಭದ ವ್ಯಾಪ್ತಿ: **₹{p10:,.0f}–₹{p90:,.0f}**.\n\n{translate_text(sim['recommendation'], 'kn')}{warn_line_kn}",
+            f"**[{verdict_badge}]** यदि सप्लाई **+{int(abs(val))} दिन** लेट होती है, तो **{sim['stockout_products_count']}** प्रोडक्ट्स खत्म हो सकते हैं (अनुमानित बिक्री असर **₹{sim['total_potential_lost_revenue']:,.2f}**)।",
         )
     elif kind == "DEMAND_SHOCK":
         if state.is_deep:
             state.kpis = [
+                AIKpiMetric(label=_L(eff_lang, "Verdict", "ತೀರ್ಮಾನ", "निर्णय"), value=verdict_badge, tone="positive" if verdict_badge == "SAFE" else ("critical" if verdict_badge == "RISKY" else "warning"), data_type="HYPOTHETICAL_SIMULATION"),
                 AIKpiMetric(label=_L(eff_lang, "Critical SKUs", "ತುರ್ತು ವಸ್ತುಗಳು", "गंभीर आइटम"), value=str(sim["critical_lines_count"]), tone="warning", data_type="HYPOTHETICAL_SIMULATION"),
                 AIKpiMetric(label=_L(eff_lang, "Reorder Capital", "ಅಗತ್ಯ ಬಂಡವಾಳ", "ज़रूरी पूंजी"), value=f"₹{sim['total_capital_needed_for_reorder']:,.2f}", tone="info", data_type="HYPOTHETICAL_SIMULATION"),
-                AIKpiMetric(label=_L(eff_lang, "Est. Monthly Profit Δ", "ತಿಂಗಳ ಲಾಭದ ಅಂದಾಜು", "मुनाफा असर"), value=f"{sim['projected_additional_profit']:+,.2f}", tone="positive" if sim["projected_additional_profit"] >= 0 else "warning", data_type="HYPOTHETICAL_SIMULATION"),
+                AIKpiMetric(label=_L(eff_lang, "Est. Profit Δ (P50)", "ಅಂದಾಜು ಲಾಭ Δ", "मुनाफा असर"), value=f"{sim['projected_additional_profit']:+,.2f}", tone="positive" if sim["projected_additional_profit"] >= 0 else "warning", data_type="HYPOTHETICAL_SIMULATION"),
             ]
         state.reply_md = _L(
             eff_lang,
-            f"Under a **{val:+.1f}% demand shift**, **{sim['critical_lines_count']}** SKU(s) would require priority replenishment (~₹{sim['total_capital_needed_for_reorder']:,.2f}) with an estimated monthly profit impact of **{sim['projected_additional_profit']:+,.2f}** *(simulated)*.",
-            f"**{val:+.1f}% ಬೇಡಿಕೆ ಬದಲಾವಣೆ**ಯಾದರೆ **{sim['critical_lines_count']}** ವಸ್ತುಗಳಿಗೆ ತಕ್ಷಣ ಮರುಖರೀದಿ ಬೇಕಾಗುತ್ತದೆ (~₹{sim['total_capital_needed_for_reorder']:,.2f}). ಅಂದಾಜು ತಿಂಗಳ ಲಾಭದ ಬದಲಾವಣೆ **{sim['projected_additional_profit']:+,.2f}** *(ಅಂದಾಜು ಲೆಕ್ಕ)*.",
-            f"**{val:+.1f}% मांग बदलाव** पर **{sim['critical_lines_count']}** आइटम जल्दी रीस्टॉक करने होंगे (~₹{sim['total_capital_needed_for_reorder']:,.2f})।",
+            f"**[{verdict_badge}]** Under a **{val:+.1f}% demand shift** (500-run Monte Carlo): **{sim['critical_lines_count']}** SKU(s) need restocking (~**₹{sim['total_capital_needed_for_reorder']:,.2f}** upfront), with expected profit change of **{sim['projected_additional_profit']:+,.2f}** (realistic range: **₹{p10:,.0f}–₹{p90:,.0f}**, cash tight in **{cash_tight}/10 runs**).\n\n{sim['recommendation']}{warn_line_en}",
+            f"**[{verdict_badge}]** **{val:+.1f}% ಬೇಡಿಕೆ ಬದಲಾವಣೆ**ಯಾದರೆ **{sim['critical_lines_count']}** ವಸ್ತುಗಳಿಗೆ ಮರುಖರೀದಿ ಬೇಕಾಗುತ್ತದೆ (~**₹{sim['total_capital_needed_for_reorder']:,.2f}**). ಅಂದಾಜು ಲಾಭ ಬದಲಾವಣೆ **{sim['projected_additional_profit']:+,.2f}** (ವ್ಯಾಪ್ತಿ: **₹{p10:,.0f}–₹{p90:,.0f}**).{warn_line_kn}",
+            f"**[{verdict_badge}]** **{val:+.1f}% मांग बदलाव** पर **{sim['critical_lines_count']}** आइटम जल्दी रीस्टॉक करने होंगे (~**₹{sim['total_capital_needed_for_reorder']:,.2f}**)।",
         )
     else:
         if state.is_deep:
             state.kpis = [
-                AIKpiMetric(label=_L(eff_lang, "Baseline Monthly Profit", "ಪ್ರಸ್ತುತ ತಿಂಗಳ ಲಾಭ", "वर्तमान मुनाफा"), value=f"₹{sim['total_baseline_monthly_profit']:,.2f}", tone="neutral"),
-                AIKpiMetric(label=_L(eff_lang, "Simulated Monthly Profit", "ಅಂದಾಜು ತಿಂಗಳ ಲಾಭ", "अनुमानित मुनाफा"), value=f"₹{sim['total_simulated_monthly_profit']:,.2f}", delta=f"{sim['monthly_profit_delta']:+,.2f}", tone="positive" if sim["monthly_profit_delta"] >= 0 else "critical", data_type="HYPOTHETICAL_SIMULATION"),
+                AIKpiMetric(label=_L(eff_lang, "Verdict", "ತೀರ್ಮಾನ", "निर्णय"), value=verdict_badge, tone="positive" if verdict_badge == "SAFE" else ("critical" if verdict_badge == "RISKY" else "warning"), data_type="HYPOTHETICAL_SIMULATION"),
+                AIKpiMetric(label=_L(eff_lang, "Baseline Profit", "ಪ್ರಸ್ತುತ ಲಾಭ", "वर्तमान मुनाफा"), value=f"₹{sim['total_baseline_monthly_profit']:,.2f}", tone="neutral"),
+                AIKpiMetric(label=_L(eff_lang, "Simulated Profit (P50)", "ಅಂದಾಜು ಲಾಭ (P50)", "अनुमानित मुनाफा"), value=f"₹{p50:,.2f}", delta=f"{sim['monthly_profit_delta']:+,.2f}", tone="positive" if sim["monthly_profit_delta"] >= 0 else "critical", data_type="HYPOTHETICAL_SIMULATION"),
             ]
             state.charts.append(
                 AIChartSpec(
@@ -576,18 +588,18 @@ def handle_what_if_simulation(state: TurnState) -> None:
                     unit_prefix="₹",
                     data_type="HYPOTHETICAL_SIMULATION",
                     series_label=_L(eff_lang, "Baseline", "ಪ್ರಸ್ತುತ", "वर्तमान"),
-                    secondary_label=_L(eff_lang, "Simulated", "ಅಂದಾಜು", "अनुमानित"),
+                    secondary_label=_L(eff_lang, "Simulated (P50)", "ಅಂದಾಜು (P50)", "अनुमानित (P50)"),
                     points=[
-                        AIChartPoint(label=_L(eff_lang, "Monthly Revenue", "ಮಾಸಿಕ ಮಾರಾಟ", "मासिक बिक्री"), value=sim["total_baseline_monthly_revenue"], secondary_value=sim["total_simulated_monthly_revenue"]),
-                        AIChartPoint(label=_L(eff_lang, "Monthly Profit", "ಮಾಸಿಕ ಲಾಭ", "मासिक मुनाफा"), value=sim["total_baseline_monthly_profit"], secondary_value=sim["total_simulated_monthly_profit"]),
+                        AIChartPoint(label=_L(eff_lang, "Revenue", "ಮಾರಾಟ", "बिक्री"), value=sim["total_baseline_monthly_revenue"], secondary_value=sim["total_simulated_monthly_revenue"]),
+                        AIChartPoint(label=_L(eff_lang, "Profit", "ಲಾಭ", "मुनाफा"), value=sim["total_baseline_monthly_profit"], secondary_value=sim["total_simulated_monthly_profit"]),
                     ],
                 )
             )
         state.reply_md = _L(
             eff_lang,
-            f"Simulating a **{val:+.1f}% price change**: estimated monthly profit changes by **{sim['monthly_profit_delta']:+,.2f}** (₹{sim['total_baseline_monthly_profit']:,.2f} → **₹{sim['total_simulated_monthly_profit']:,.2f}**).\n\n{sim['recommendation']} *(Simulated estimate assuming elasticity {sim['elasticity_coefficient']}.)*",
-            f"ಬೆಲೆಯನ್ನು **{val:+.1f}% ಬದಲಾಯಿಸಿದರೆ** ಅಂದಾಜು ಮಾಸಿಕ ಲಾಭ **{sim['monthly_profit_delta']:+,.2f}** ರಷ್ಟು ಬದಲಾಗಬಹುದು (₹{sim['total_baseline_monthly_profit']:,.2f} → **₹{sim['total_simulated_monthly_profit']:,.2f}**). *(ಇದು ಅಂದಾಜು ಲೆಕ್ಕಾಚಾರವಾಗಿದೆ)*.",
-            f"**{val:+.1f}% कीमत बदलाव** पर मासिक मुनाफे में अनुमानित अंतर **{sim['monthly_profit_delta']:+,.2f}** हो सकता है।",
+            f"**[{verdict_badge}]** Testing a **{val:+.1f}% price change** across 500 Monte Carlo runs: expected profit changes by **{sim['monthly_profit_delta']:+,.2f}** (₹{sim['total_baseline_monthly_profit']:,.2f} → **₹{p50:,.2f}**, realistic range **₹{p10:,.0f}–₹{p90:,.0f}**).{warn_line_en}\n\n{sim['recommendation']} *(Category elasticity {sim['elasticity_coefficient']}, includes 33% cannibalization & Khata cash check.)*",
+            f"**[{verdict_badge}]** ಬೆಲೆಯನ್ನು **{val:+.1f}% ಬದಲಾಯಿಸಿದರೆ** (500 ರನ್ ಸಿಮ್ಯುಲೇಶನ್) ಅಂದಾಜು ಲಾಭ **{sim['monthly_profit_delta']:+,.2f}** ರಷ್ಟು ಬದಲಾಗಬಹುದು (₹{sim['total_baseline_monthly_profit']:,.2f} → **₹{p50:,.2f}**, ವ್ಯಾಪ್ತಿ **₹{p10:,.0f}–₹{p90:,.0f}**).{warn_line_kn}\n\n{translate_text(sim['recommendation'], 'kn')}",
+            f"**[{verdict_badge}]** **{val:+.1f}% कीमत बदलाव** पर मुनाफे में अनुमानित अंतर **{sim['monthly_profit_delta']:+,.2f}** हो सकता है (रेंज **₹{p10:,.0f}–₹{p90:,.0f}**)।",
         )
 
 
