@@ -1,7 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
-  ClipboardList, AlertTriangle, ShieldCheck, Plus, Search,
-  Calendar, Clock, CheckCircle2, RefreshCw, Tag, Trash2, ArrowRight
+  ClipboardList,
+  AlertTriangle,
+  Plus,
+  Search,
+  CheckCircle2,
+  RefreshCw,
+  Tag,
+  Trash2,
+  X,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react";
 import { api } from "../services/api";
 import { StockMovement, ProductBatch, Product } from "../types";
@@ -10,9 +19,23 @@ import { BarcodeStickerModal } from "../components/BarcodeStickerModal";
 import { KannadaText } from "../components/common/KannadaText";
 import { getErrorMessage } from "../utils/errors";
 
+type LedgerTab = "ledger" | "batches" | "expiry";
+type MovementFilter = "ALL" | "SALE" | "PURCHASE" | "ADJUSTMENT";
+
+const QUICK_REASONS = [
+  { key: "Damaged / Expired", kn: "ಹಾಳಾದ / ಅವಧಿ ಮುಗಿದ" },
+  { key: "Stock Count Fix", kn: "ದಾಸ್ತಾನು ಎಣಿಕೆ ತಿದ್ದುಪಡಿ" },
+  { key: "Supplier Return", kn: "ಪೂರೈಕೆದಾರರಿಗೆ ವಾಪಸ್" },
+  { key: "Extra Stock Found", kn: "ಹೆಚ್ಚುವರಿ ದಾಸ್ತಾನು ಸಿಕ್ಕಿದೆ" },
+];
+
 export const InventoryPage: React.FC = () => {
-  const { t, language, tData, formatDateLocalized } = useLanguage();
-  const [activeTab, setActiveTab] = useState<"ledger" | "batches" | "expiry">("ledger");
+  const { t, language, tData, formatMoney } = useLanguage();
+  const isKn = language === "kn";
+
+  const [activeTab, setActiveTab] = useState<LedgerTab>("ledger");
+  const [search, setSearch] = useState("");
+  const [movementFilter, setMovementFilter] = useState<MovementFilter>("ALL");
 
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [batches, setBatches] = useState<ProductBatch[]>([]);
@@ -23,12 +46,14 @@ export const InventoryPage: React.FC = () => {
   // Clearance sticker modal
   const [stickerProduct, setStickerProduct] = useState<Product | null>(null);
 
-  // Manual adjustment modal
+  // Simple Mistake-Proof Stock Adjustment Modal
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<number | undefined>();
-  const [quantityChange, setQuantityChange] = useState<number>(0);
+  const [adjustDirection, setAdjustDirection] = useState<"ADD" | "REMOVE">("REMOVE");
+  const [adjustQty, setAdjustQty] = useState<string>("");
   const [adjustReason, setAdjustReason] = useState("");
   const [adjustNotes, setAdjustNotes] = useState("");
+  const [adjustSubmitting, setAdjustSubmitting] = useState(false);
   const [adjustError, setAdjustError] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -55,455 +80,829 @@ export const InventoryPage: React.FC = () => {
     loadData();
   }, []);
 
+  const productMap = useMemo(() => {
+    const map = new Map<number, Product>();
+    products.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [products]);
+
+  const summary = useMemo(() => {
+    let stockInCount = 0;
+    let stockOutCount = 0;
+    movements.forEach((m) => {
+      if (m.quantity > 0) stockInCount += 1;
+      else if (m.quantity < 0) stockOutCount += 1;
+    });
+    const expiredCount = expiringBatches.filter((b) => (b.days_until_expiry ?? 0) < 0).length;
+    return {
+      totalMovements: movements.length,
+      stockInCount,
+      stockOutCount,
+      expiringCount: expiringBatches.length,
+      expiredCount,
+    };
+  }, [movements, expiringBatches]);
+
+  const filteredMovements = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return movements.filter((m) => {
+      if (movementFilter === "SALE" && m.movement_type !== "SALE") return false;
+      if (
+        movementFilter === "PURCHASE" &&
+        m.movement_type !== "PURCHASE_RECEIVE" &&
+        m.movement_type !== "OPENING_STOCK"
+      ) {
+        return false;
+      }
+      if (
+        movementFilter === "ADJUSTMENT" &&
+        (m.movement_type === "SALE" || m.movement_type === "PURCHASE_RECEIVE")
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (m.product_name || "").toLowerCase().includes(q) ||
+        (m.reason || "").toLowerCase().includes(q) ||
+        (m.reference_id || "").toLowerCase().includes(q) ||
+        (m.created_by_name || "").toLowerCase().includes(q)
+      );
+    });
+  }, [movements, search, movementFilter]);
+
+  const filteredBatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return batches;
+    return batches.filter((b) => {
+      const prodName = b.product_name || (b.product_id ? productMap.get(b.product_id)?.name : "") || "";
+      return (
+        prodName.toLowerCase().includes(q) ||
+        (b.batch_number || "").toLowerCase().includes(q)
+      );
+    });
+  }, [batches, search, productMap]);
+
+  const filteredExpiring = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return expiringBatches;
+    return expiringBatches.filter((b) => {
+      const prodName = b.product_name || (b.product_id ? productMap.get(b.product_id)?.name : "") || "";
+      return (
+        prodName.toLowerCase().includes(q) ||
+        (b.batch_number || "").toLowerCase().includes(q)
+      );
+    });
+  }, [expiringBatches, search, productMap]);
+
+  const selectedProduct = selectedProductId ? productMap.get(selectedProductId) : undefined;
+  const parsedAdjustQty = Math.abs(parseFloat(adjustQty) || 0);
+  const signedQuantityChange = adjustDirection === "ADD" ? parsedAdjustQty : -parsedAdjustQty;
+  const previewNewStock = selectedProduct
+    ? Math.round((selectedProduct.current_stock + signedQuantityChange) * 1000) / 1000
+    : null;
+
+  const openAdjustModal = (preset?: {
+    productId?: number;
+    direction?: "ADD" | "REMOVE";
+    qty?: number;
+    reason?: string;
+    notes?: string;
+  }) => {
+    setSelectedProductId(preset?.productId);
+    setAdjustDirection(preset?.direction ?? "REMOVE");
+    setAdjustQty(preset?.qty ? String(Math.abs(preset.qty)) : "");
+    setAdjustReason(preset?.reason ?? "");
+    setAdjustNotes(preset?.notes ?? "");
+    setAdjustError(null);
+    setIsAdjustModalOpen(true);
+  };
+
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProductId) return;
+    if (parsedAdjustQty <= 0) {
+      setAdjustError(isKn ? "ಪ್ರಮಾಣವು 0 ಕ್ಕಿಂತ ಹೆಚ್ಚಿರಬೇಕು." : "Please enter a quantity greater than 0.");
+      return;
+    }
+    setAdjustSubmitting(true);
     setAdjustError(null);
 
     try {
       await api.adjustStock({
         product_id: selectedProductId,
-        quantity_change: Number(quantityChange),
+        quantity_change: signedQuantityChange,
         reason: adjustReason.trim(),
         notes: adjustNotes.trim() || undefined,
       });
       setIsAdjustModalOpen(false);
-      setAdjustReason("");
-      setAdjustNotes("");
-      setQuantityChange(0);
       loadData();
     } catch (err: unknown) {
-      setAdjustError(getErrorMessage(err, "Failed to record manual adjustment"));
+      setAdjustError(getErrorMessage(err, "Failed to save stock adjustment"));
+    } finally {
+      setAdjustSubmitting(false);
     }
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5 pb-2">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>{t("navInventory")}</span>
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Immutable transaction ledger, authorized corrections, and batch tracking
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsAdjustModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Audit Adjustment</span>
-          </button>
-          <button
-            onClick={loadData}
-            title="Refresh Ledger"
-            className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800">
-        <button
-          onClick={() => setActiveTab("ledger")}
-          className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-colors ${
-            activeTab === "ledger"
-              ? "border-emerald-600 text-emerald-600 dark:text-emerald-400"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Stock Movement Ledger ({movements.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("batches")}
-          className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-colors ${
-            activeTab === "batches"
-              ? "border-emerald-600 text-emerald-600 dark:text-emerald-400"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          Batches & Expiry Dates ({batches.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("expiry")}
-          className={`pb-2.5 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 ${
-            activeTab === "expiry"
-              ? "border-amber-500 text-amber-600 dark:text-amber-400"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-          <span>Near-Expiry & Clearance Alert</span>
-          {expiringBatches.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              {expiringBatches.length}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {loading ? (
-        <div className="p-8 text-center text-slate-500">
-          <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
-          <span className="text-xs">{t("loading")}</span>
-        </div>
-      ) : activeTab === "ledger" ? (
-        /* Stock Ledger Table */
-        movements.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
-            No stock movements recorded yet. Movements are generated automatically from POS sales, purchase receiving, and opening stock imports.
+    <div className="max-w-7xl mx-auto pb-2">
+      <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl">
+        {/* 1. Clean Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
+              <ClipboardList className="w-4 h-4 text-[#6EE7B7]" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-[#6EE7B7] tracking-wider uppercase">
+                  {t("navInventory")}
+                </span>
+                <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.1] text-[#A1AEBB] tabular-nums">
+                  {movements.length} {isKn ? "ದಾಖಲೆಗಳು" : "entries"}
+                </span>
+              </div>
+              <p className="text-[11.5px] text-[#A1AEBB] mt-0.5">
+                {isKn
+                  ? "ಅಂಗಡಿಗೆ ಬರುವ ಮತ್ತು ಹೋಗುವ ಪ್ರತಿಯೊಂದು ದಾಸ್ತಾನು ಹಾಗೂ ಅವಧಿ ದಿನಾಂಕಗಳನ್ನು ನೋಡಿ"
+                  : "Track every item going in or out of your shop, plus batch expiry dates"}
+              </p>
+            </div>
           </div>
-        ) : (
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            {/* Desktop Ledger Table (>=md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs divide-y divide-slate-200 dark:divide-slate-800">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 font-semibold">
-                  <tr>
-                    <th className="px-4 py-3">Timestamp</th>
-                    <th className="px-4 py-3">Movement Type</th>
-                    <th className="px-4 py-3">Product Name</th>
-                    <th className="px-4 py-3 text-right">Quantity</th>
-                    <th className="px-4 py-3 text-right">Balance After</th>
-                    <th className="px-4 py-3 text-right">Unit Cost</th>
-                    <th className="px-4 py-3">Reason / Reference</th>
-                    <th className="px-4 py-3">Recorded By</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {movements.map((m) => {
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={loadData}
+              className="liquid-btn-secondary p-2 rounded-lg text-[#A1AEBB] hover:text-[#F8FAFC]"
+              title={t("refresh")}
+              aria-label={t("refresh")}
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-[#5EEAD4]" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => openAdjustModal()}
+              className="liquid-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isKn ? "ದಾಸ್ತಾನು ಸರಿಪಡಿಸಿ" : "Adjust Stock"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 2. Mode Tabs */}
+        <div className="px-5 sm:px-7 pt-2.5 flex items-center gap-6 border-b border-white/[0.08] bg-[#080B10]/20 text-xs font-semibold overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab("ledger")}
+            className={`pb-2.5 relative transition-all whitespace-nowrap ${
+              activeTab === "ledger" ? "text-[#F8FAFC] font-bold" : "text-[#A1AEBB] hover:text-[#F8FAFC]"
+            }`}
+          >
+            {isKn ? "ದಾಸ್ತಾನು ಇತಿಹಾಸ" : "Stock History"}
+            <span className="ml-1.5 text-[10.5px] font-mono text-[#A1AEBB] tabular-nums">
+              ({movements.length})
+            </span>
+            {activeTab === "ledger" && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("batches")}
+            className={`pb-2.5 relative transition-all whitespace-nowrap ${
+              activeTab === "batches" ? "text-[#F8FAFC] font-bold" : "text-[#A1AEBB] hover:text-[#F8FAFC]"
+            }`}
+          >
+            {isKn ? "ಬ್ಯಾಚ್‌ಗಳು" : "Batches"}
+            <span className="ml-1.5 text-[10.5px] font-mono text-[#A1AEBB] tabular-nums">
+              ({batches.length})
+            </span>
+            {activeTab === "batches" && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("expiry")}
+            className={`pb-2.5 relative transition-all whitespace-nowrap flex items-center gap-1.5 ${
+              activeTab === "expiry" ? "text-[#FBBF24] font-bold" : "text-[#A1AEBB] hover:text-[#F8FAFC]"
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-[#FBBF24]" />
+            <span>{isKn ? "ಅವಧಿ ಎಚ್ಚರಿಕೆ" : "Expiry Alerts"}</span>
+            {expiringBatches.length > 0 && (
+              <span className="px-1.5 py-px rounded-full text-[10px] font-bold bg-[#FBBF24]/18 text-[#FBBF24] border border-[#FBBF24]/35 tabular-nums">
+                {expiringBatches.length}
+              </span>
+            )}
+            {activeTab === "expiry" && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#FBBF24] rounded-full" />
+            )}
+          </button>
+        </div>
+
+        {/* 3. Calm 3-Number Summary Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          <div className="px-5 sm:px-6 py-3.5">
+            <div className="text-[11px] font-medium text-[#A1AEBB]">
+              {isKn ? "ಒಟ್ಟು ದಾಖಲೆಗಳು" : "Total Entries"}
+            </div>
+            <div className="text-2xl font-extrabold text-[#F8FAFC] tabular-nums mt-1">
+              {summary.totalMovements}
+            </div>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+              {batches.length} {isKn ? "ಬ್ಯಾಚ್‌ಗಳು ದಾಖಲಾಗಿವೆ" : "batches tracked"}
+            </div>
+          </div>
+
+          <div className="px-5 sm:px-6 py-3.5">
+            <div className="text-[11px] font-medium text-[#A1AEBB]">
+              {isKn ? "ಒಳಗೆ / ಹೊರಗೆ" : "Stock In vs Out"}
+            </div>
+            <div className="flex items-center gap-4 mt-1.5">
+              <span className="inline-flex items-center gap-1 text-lg font-extrabold text-[#6EE7B7] tabular-nums">
+                <ArrowDownLeft className="w-4 h-4" />
+                {summary.stockInCount}
+              </span>
+              <span className="inline-flex items-center gap-1 text-lg font-extrabold text-[#7DD3FC] tabular-nums">
+                <ArrowUpRight className="w-4 h-4" />
+                {summary.stockOutCount}
+              </span>
+            </div>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+              {isKn ? "ಖರೀದಿ / ಮಾರಾಟ ಚಲನೆಗಳು" : "Added entries vs deducted entries"}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("expiry")}
+            className="px-5 sm:px-6 py-3.5 text-left hover:bg-white/[0.025] transition-colors"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-[#A1AEBB]">
+                {isKn ? "ಶೀಘ್ರ ಅವಧಿ ಮುಗಿಯುವವು" : "Expiring Soon (60d)"}
+              </span>
+              {summary.expiringCount > 0 && (
+                <span className="text-[10.5px] font-semibold text-[#FBBF24]">
+                  {isKn ? "ನೋಡಿ →" : "View →"}
+                </span>
+              )}
+            </div>
+            <div
+              className={`text-2xl font-extrabold tabular-nums mt-1 ${
+                summary.expiredCount > 0
+                  ? "text-[#FB7185]"
+                  : summary.expiringCount > 0
+                  ? "text-[#FBBF24]"
+                  : "text-[#6EE7B7]"
+              }`}
+            >
+              {summary.expiringCount}
+            </div>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+              {summary.expiringCount === 0
+                ? isKn
+                  ? "ಎಲ್ಲಾ ದಾಸ್ತಾನು ತಾಜಾವಾಗಿದೆ"
+                  : "All stock fresh"
+                : isKn
+                ? `${summary.expiredCount} ಅವಧಿ ಮುಗಿದಿವೆ`
+                : `${summary.expiredCount} already expired`}
+            </div>
+          </button>
+        </div>
+
+        {/* 4. Search & Type Filter Bar */}
+        <div className="px-5 sm:px-7 py-3 border-b border-white/[0.08] flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="relative flex-1 md:max-w-md">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#A1AEBB]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                activeTab === "ledger"
+                  ? isKn
+                    ? "ಉತ್ಪನ್ನ, ಕಾರಣ ಅಥವಾ ಬಿಲ್ ಸಂಖ್ಯೆ ಹುಡುಕಿ..."
+                    : "Search product, reason, or reference..."
+                  : isKn
+                  ? "ಉತ್ಪನ್ನ ಅಥವಾ ಬ್ಯಾಚ್ ಸಂಖ್ಯೆ ಹುಡುಕಿ..."
+                  : "Search product or batch number..."
+              }
+              className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-[#080B10]/70 border border-white/[0.12] text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/60 focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1AEBB] hover:text-[#F8FAFC]"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {activeTab === "ledger" && (
+            <div className="flex items-center gap-4 text-xs font-semibold overflow-x-auto">
+              {(
+                [
+                  { key: "ALL", label: isKn ? "ಎಲ್ಲಾ" : "All" },
+                  { key: "SALE", label: isKn ? "ಮಾರಾಟ" : "Sales" },
+                  { key: "PURCHASE", label: isKn ? "ಖರೀದಿ" : "Purchases" },
+                  { key: "ADJUSTMENT", label: isKn ? "ತಿದ್ದುಪಡಿ" : "Adjustments" },
+                ] as const
+              ).map((tab) => {
+                const isActive = movementFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setMovementFilter(tab.key)}
+                    className={`pb-1.5 relative transition-all whitespace-nowrap ${
+                      isActive ? "text-[#F8FAFC] font-bold" : "text-[#A1AEBB] hover:text-[#F8FAFC]"
+                    }`}
+                  >
+                    {tab.label}
+                    {isActive && (
+                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#6EE7B7] rounded-full" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 5. Main Tab Body */}
+        <div>
+          {loading ? (
+            <div className="py-16 text-center text-[#A1AEBB] text-xs space-y-2.5">
+              <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[#5EEAD4]" />
+              <div>{t("loading")}</div>
+            </div>
+          ) : activeTab === "ledger" ? (
+            filteredMovements.length === 0 ? (
+              <div className="py-14 px-6 text-center text-[#A1AEBB] text-xs">
+                {search || movementFilter !== "ALL"
+                  ? isKn
+                    ? "ಈ ಫಿಲ್ಟರ್‌ಗೆ ಯಾವುದೇ ದಾಖಲೆಗಳಿಲ್ಲ."
+                    : "No stock movements match your filter."
+                  : isKn
+                  ? "ಇನ್ನೂ ಯಾವುದೇ ದಾಸ್ತಾನು ಚಲನೆ ದಾಖಲಾಗಿಲ್ಲ. POS ಮಾರಾಟ ಮತ್ತು ಖರೀದಿಗಳಿಂದ ಇಲ್ಲಿ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಕಾಣಿಸುತ್ತದೆ."
+                  : "No stock movements recorded yet. Movements appear automatically from POS sales and purchases."}
+              </div>
+            ) : (
+              <>
+                {/* Desktop Ledger Table (>=md) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
+                      <tr>
+                        <th className="px-5 py-3">{isKn ? "ದಿನಾಂಕ & ಸಮಯ" : "Date & Time"}</th>
+                        <th className="px-3 py-3">{isKn ? "ಪ್ರಕಾರ" : "Type"}</th>
+                        <th className="px-3 py-3">{isKn ? "ಉತ್ಪನ್ನ" : "Product"}</th>
+                        <th className="px-3 py-3 text-right">{isKn ? "ಬದಲಾವಣೆ" : "Change"}</th>
+                        <th className="px-3 py-3 text-right">{isKn ? "ಬಾಕಿ" : "Balance"}</th>
+                        <th className="px-3 py-3">{isKn ? "ಕಾರಣ / ಉಲ್ಲೇಖ" : "Reason / Ref"}</th>
+                        <th className="px-5 py-3 text-right">{isKn ? "ದಾಖಲಿಸಿದವರು" : "By"}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {filteredMovements.map((m) => {
+                        const isPositive = m.quantity > 0;
+                        return (
+                          <tr
+                            key={m.id}
+                            className="border-l-2 border-l-transparent hover:border-l-[#5EEAD4]/75 hover:bg-white/[0.025] transition-all"
+                          >
+                            <td className="px-5 py-3 whitespace-nowrap text-[#A1AEBB] text-[11px] tabular-nums">
+                              {new Date(m.created_at).toLocaleString("en-IN", {
+                                timeZone: "Asia/Kolkata",
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </td>
+                            <td className="px-3 py-3 whitespace-nowrap">
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  m.movement_type === "SALE"
+                                    ? "bg-[#7DD3FC]/12 text-[#7DD3FC] border-[#7DD3FC]/30"
+                                    : m.movement_type === "PURCHASE_RECEIVE"
+                                    ? "bg-[#6EE7B7]/12 text-[#6EE7B7] border-[#6EE7B7]/30"
+                                    : m.movement_type === "AUDIT_CORRECTION"
+                                    ? "bg-[#FBBF24]/12 text-[#FBBF24] border-[#FBBF24]/30"
+                                    : "bg-white/[0.06] text-[#A1AEBB] border-white/[0.12]"
+                                }`}
+                              >
+                                {tData(m.movement_type)}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 font-semibold text-[#F8FAFC] text-[13px]">
+                              <KannadaText text={m.product_name} />
+                            </td>
+                            <td
+                              className={`px-3 py-3 text-right font-mono font-bold tabular-nums ${
+                                isPositive ? "text-[#6EE7B7]" : "text-[#FB7185]"
+                              }`}
+                            >
+                              {isPositive ? `+${m.quantity}` : m.quantity}
+                            </td>
+                            <td className="px-3 py-3 text-right font-mono font-semibold text-[#F8FAFC] tabular-nums">
+                              {m.balance_after}
+                            </td>
+                            <td className="px-3 py-3 text-[#A1AEBB] text-[11px]">
+                              <div>
+                                <KannadaText text={m.reason || "—"} />
+                              </div>
+                              {m.reference_id && (
+                                <span className="text-[10px] font-mono text-[#A1AEBB]/65">
+                                  {m.reference_id}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3 text-right text-[#A1AEBB] text-[11px] whitespace-nowrap">
+                              {m.created_by_name || "System"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Ledger Cards (<md) */}
+                <div className="block md:hidden divide-y divide-white/[0.08]">
+                  {filteredMovements.map((m) => {
                     const isPositive = m.quantity > 0;
                     return (
-                      <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-500 text-[11px]">
-                          {new Date(m.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
-                        </td>
-                        <td className="px-4 py-3">
+                      <div key={m.id} className="p-3.5 space-y-2 hover:bg-white/[0.02]">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-sm text-[#F8FAFC]">
+                            <KannadaText text={m.product_name} />
+                          </div>
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 border ${
                               m.movement_type === "SALE"
-                                ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
+                                ? "bg-[#7DD3FC]/12 text-[#7DD3FC] border-[#7DD3FC]/30"
                                 : m.movement_type === "PURCHASE_RECEIVE"
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                : m.movement_type === "AUDIT_CORRECTION"
-                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                                : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
+                                ? "bg-[#6EE7B7]/12 text-[#6EE7B7] border-[#6EE7B7]/30"
+                                : "bg-[#FBBF24]/12 text-[#FBBF24] border-[#FBBF24]/30"
                             }`}
                           >
                             {tData(m.movement_type)}
                           </span>
-                        </td>
-                        <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                          <KannadaText text={m.product_name} />
-                        </td>
-                        <td className={`px-4 py-3 text-right font-bold ${isPositive ? "text-emerald-600" : "text-rose-600"}`}>
-                          {isPositive ? `+${m.quantity}` : m.quantity}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-white">
-                          {m.balance_after}
-                        </td>
-                        <td className="px-4 py-3 text-right text-slate-500">
-                          ₹{m.unit_cost.toFixed(2)}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600 dark:text-slate-400 text-[11px]">
-                          <div><KannadaText text={m.reason || "-"} /></div>
-                          {m.reference_id && (
-                            <span className="text-[10px] font-mono text-slate-400">Ref: {m.reference_id}</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-slate-500 text-[11px]">
-                          {m.created_by_name || "System"}
-                        </td>
-                      </tr>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs tabular-nums">
+                          <div>
+                            <span className="text-[10px] text-[#A1AEBB]">
+                              {isKn ? "ಬದಲಾವಣೆ: " : "Change: "}
+                            </span>
+                            <span
+                              className={`font-mono font-bold ${
+                                isPositive ? "text-[#6EE7B7]" : "text-[#FB7185]"
+                              }`}
+                            >
+                              {isPositive ? `+${m.quantity}` : m.quantity}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-[#A1AEBB]">
+                              {isKn ? "ಬಾಕಿ: " : "Balance: "}
+                            </span>
+                            <span className="font-mono font-bold text-[#F8FAFC]">
+                              {m.balance_after}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] text-[#A1AEBB]">
+                            {new Date(m.created_at).toLocaleDateString("en-IN")}
+                          </span>
+                        </div>
+
+                        {(m.reason || m.reference_id) && (
+                          <div className="text-[10.5px] text-[#A1AEBB] pt-1 border-t border-white/[0.05] truncate">
+                            <KannadaText text={m.reason || ""} />
+                            {m.reference_id && (
+                              <span className="font-mono text-[10px] ml-1.5 text-[#A1AEBB]/70">
+                                ({m.reference_id})
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              </>
+            )
+          ) : activeTab === "batches" ? (
+            filteredBatches.length === 0 ? (
+              <div className="py-14 px-6 text-center text-[#A1AEBB] text-xs">
+                {isKn
+                  ? "ಯಾವುದೇ ಬ್ಯಾಚ್ ದಾಖಲೆಗಳಿಲ್ಲ. ಖರೀದಿ ಸ್ವೀಕರಿಸುವಾಗ ಬ್ಯಾಚ್‌ಗಳು ಇಲ್ಲಿ ಸೇರುತ್ತವೆ."
+                  : "No product batches recorded yet. Batches are added automatically when receiving purchases."}
+              </div>
+            ) : (
+              <>
+                {/* Desktop Batches Table (>=md) — Now with Product Name! */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
+                      <tr>
+                        <th className="px-5 py-3">{isKn ? "ಉತ್ಪನ್ನ" : "Product"}</th>
+                        <th className="px-3 py-3">{isKn ? "ಬ್ಯಾಚ್ ಸಂಖ್ಯೆ" : "Batch #"}</th>
+                        <th className="px-3 py-3 text-right">{isKn ? "ಪ್ರಮಾಣ" : "Qty"}</th>
+                        <th className="px-3 py-3 text-right">{isKn ? "ಖರೀದಿ ಬೆಲೆ" : "Unit Cost"}</th>
+                        <th className="px-3 py-3">{isKn ? "ಬಂದ ದಿನಾಂಕ" : "Received"}</th>
+                        <th className="px-3 py-3">{isKn ? "ಅವಧಿ ದಿನಾಂಕ" : "Expiry Date"}</th>
+                        <th className="px-5 py-3 text-center">{isKn ? "ಸ್ಥಿತಿ" : "Status"}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {filteredBatches.map((b) => {
+                        const prodName =
+                          b.product_name ||
+                          (b.product_id ? productMap.get(b.product_id)?.name : undefined) ||
+                          (isKn ? "ಉತ್ಪನ್ನ" : "Product");
+                        const daysToExpiry = b.expiry_date
+                          ? Math.ceil(
+                              (new Date(b.expiry_date).getTime() - new Date().getTime()) /
+                                (1000 * 3600 * 24)
+                            )
+                          : null;
+                        const isExpired = daysToExpiry !== null && daysToExpiry <= 0;
+                        const isExpiringSoon =
+                          daysToExpiry !== null && daysToExpiry > 0 && daysToExpiry <= 30;
 
-            {/* Mobile Ledger Cards (<md) */}
-            <div className="block md:hidden divide-y divide-white/[0.08]">
-              {movements.map((m) => {
-                const isPositive = m.quantity > 0;
-                return (
-                  <div key={m.id} className="p-3.5 space-y-2 hover:bg-white/[0.02]">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="font-bold text-sm text-[#F8FAFC]">
-                        <KannadaText text={m.product_name} />
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                          m.movement_type === "SALE"
-                            ? "bg-blue-500/15 text-blue-300 border border-blue-500/30"
-                            : m.movement_type === "PURCHASE_RECEIVE"
-                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                            : m.movement_type === "AUDIT_CORRECTION"
-                            ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                            : "bg-slate-500/15 text-slate-300 border border-slate-500/30"
-                        }`}
-                      >
-                        {tData(m.movement_type)}
-                      </span>
-                    </div>
+                        return (
+                          <tr
+                            key={b.id}
+                            className="border-l-2 border-l-transparent hover:border-l-[#5EEAD4]/75 hover:bg-white/[0.025] transition-all"
+                          >
+                            <td className="px-5 py-3 font-semibold text-[#F8FAFC] text-[13px]">
+                              <KannadaText text={prodName} />
+                            </td>
+                            <td className="px-3 py-3 font-mono text-[#A1AEBB]">{b.batch_number}</td>
+                            <td className="px-3 py-3 text-right font-mono font-bold text-[#F8FAFC] tabular-nums">
+                              {b.quantity}
+                            </td>
+                            <td className="px-3 py-3 text-right font-mono text-[#A1AEBB] tabular-nums">
+                              {formatMoney(b.purchase_cost)}
+                            </td>
+                            <td className="px-3 py-3 text-[#A1AEBB] tabular-nums">
+                              {b.received_date || "—"}
+                            </td>
+                            <td className="px-3 py-3 font-medium tabular-nums">
+                              {b.expiry_date ? (
+                                <span
+                                  className={
+                                    isExpired
+                                      ? "text-[#FB7185] font-bold"
+                                      : isExpiringSoon
+                                      ? "text-[#FBBF24] font-bold"
+                                      : "text-[#F8FAFC]"
+                                  }
+                                >
+                                  {b.expiry_date}{" "}
+                                  <span className="text-[10.5px] opacity-80">
+                                    ({daysToExpiry}d)
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="text-[#A1AEBB]/60">
+                                  {isKn ? "ಅವಧಿ ಇಲ್ಲ" : "No expiry"}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3 text-center">
+                              {isExpired ? (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/35">
+                                  {isKn ? "ಅವಧಿ ಮುಗಿದಿದೆ" : "Expired"}
+                                </span>
+                              ) : isExpiringSoon ? (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/35">
+                                  {isKn ? "ಶೀಘ್ರ ಮುಗಿಯುತ್ತದೆ" : "Expiring Soon"}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#6EE7B7]/12 text-[#6EE7B7] border border-[#6EE7B7]/30">
+                                  {isKn ? "ತಾಜಾ" : "Fresh"}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
-                    <div className="flex items-center justify-between text-xs">
-                      <div>
-                        <span className="text-[10px] text-[#A1AEBB]">Quantity: </span>
-                        <span className={`font-mono font-bold ${isPositive ? "text-[#6EE7B7]" : "text-[#FB7185]"}`}>
-                          {isPositive ? `+${m.quantity}` : m.quantity}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-[#A1AEBB]">Bal After: </span>
-                        <span className="font-mono font-bold text-[#F8FAFC]">{m.balance_after}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-[#A1AEBB]">Cost: </span>
-                        <span className="font-mono text-[#A1AEBB]">₹{m.unit_cost.toFixed(2)}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[10.5px] text-[#A1AEBB] pt-1 border-t border-white/[0.04]">
-                      <span className="truncate max-w-[200px]">
-                        <KannadaText text={m.reason || "Standard movement"} />
-                        {m.reference_id && <span className="font-mono text-[9.5px] ml-1">({m.reference_id})</span>}
-                      </span>
-                      <span className="font-mono text-[10px] shrink-0">
-                        {new Date(m.created_at).toLocaleDateString("en-IN")}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )
-      ) : activeTab === "batches" ? (
-        /* Batches & Expiry Table */
-        batches.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
-            No product batches recorded with expiry tracking. Batches are created during Purchase Receiving.
-          </div>
-        ) : (
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            {/* Desktop Batches Table (>=md) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs divide-y divide-slate-200 dark:divide-slate-800">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 font-semibold">
-                  <tr>
-                    <th className="px-4 py-3">Batch Number</th>
-                    <th className="px-4 py-3">Quantity</th>
-                    <th className="px-4 py-3">Purchase Cost</th>
-                    <th className="px-4 py-3">Received Date</th>
-                    <th className="px-4 py-3">Expiry Date</th>
-                    <th className="px-4 py-3 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {batches.map((b) => {
+                {/* Mobile Batches Cards (<md) */}
+                <div className="block md:hidden divide-y divide-white/[0.08]">
+                  {filteredBatches.map((b) => {
+                    const prodName =
+                      b.product_name ||
+                      (b.product_id ? productMap.get(b.product_id)?.name : undefined) ||
+                      "Product";
                     const daysToExpiry = b.expiry_date
-                      ? Math.ceil((new Date(b.expiry_date).getTime() - new Date().getTime()) / (1000 * 3600 * 24))
+                      ? Math.ceil(
+                          (new Date(b.expiry_date).getTime() - new Date().getTime()) /
+                            (1000 * 3600 * 24)
+                        )
                       : null;
                     const isExpired = daysToExpiry !== null && daysToExpiry <= 0;
-                    const isExpiringSoon = daysToExpiry !== null && daysToExpiry > 0 && daysToExpiry <= 30;
+                    const isExpiringSoon =
+                      daysToExpiry !== null && daysToExpiry > 0 && daysToExpiry <= 30;
 
                     return (
-                      <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="px-4 py-3 font-mono font-bold">{b.batch_number}</td>
-                        <td className="px-4 py-3 font-bold">{b.quantity}</td>
-                        <td className="px-4 py-3">₹{b.purchase_cost.toFixed(2)}</td>
-                        <td className="px-4 py-3 text-slate-500">{b.received_date}</td>
-                        <td className="px-4 py-3 font-medium">
-                          {b.expiry_date ? (
-                            <span className={isExpired ? "text-rose-600 font-bold" : isExpiringSoon ? "text-amber-600 font-bold" : ""}>
-                              {b.expiry_date} ({daysToExpiry} days)
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">No Expiry Date</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          {isExpired ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">Expired</span>
-                          ) : isExpiringSoon ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Expiring Soon</span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Valid</span>
-                          )}
-                        </td>
-                      </tr>
+                      <div key={b.id} className="p-3.5 space-y-2 hover:bg-white/[0.02]">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-[#F8FAFC] truncate">
+                              <KannadaText text={prodName} />
+                            </div>
+                            <div className="text-[10.5px] font-mono text-[#A1AEBB]">
+                              Batch #{b.batch_number}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                              isExpired
+                                ? "bg-[#FB7185]/15 text-[#FB7185] border-[#FB7185]/35"
+                                : isExpiringSoon
+                                ? "bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/35"
+                                : "bg-[#6EE7B7]/12 text-[#6EE7B7] border-[#6EE7B7]/30"
+                            }`}
+                          >
+                            {isExpired
+                              ? isKn
+                                ? "ಮುಗಿದಿದೆ"
+                                : "Expired"
+                              : isExpiringSoon
+                              ? isKn
+                                ? "ಶೀಘ್ರ"
+                                : "Soon"
+                              : isKn
+                              ? "ತಾಜಾ"
+                              : "Fresh"}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-center text-xs tabular-nums">
+                          <div>
+                            <div className="text-[10px] text-[#A1AEBB]">{isKn ? "ಪ್ರಮಾಣ" : "Qty"}</div>
+                            <div className="font-mono font-bold text-[#F8FAFC]">{b.quantity}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-[#A1AEBB]">{isKn ? "ಬೆಲೆ" : "Cost"}</div>
+                            <div className="font-mono font-bold text-[#6EE7B7]">
+                              {formatMoney(b.purchase_cost)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-[#A1AEBB]">{isKn ? "ಅವಧಿ" : "Expiry"}</div>
+                            <div className="font-mono text-[10.5px] font-bold text-[#F8FAFC]">
+                              {b.expiry_date ? `${daysToExpiry}d` : "—"}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+              </>
+            )
+          ) : filteredExpiring.length === 0 ? (
+            <div className="py-14 px-6 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-[#6EE7B7] mx-auto" />
+              <div className="font-bold text-[#F8FAFC] text-sm">
+                {isKn ? "ಎಲ್ಲಾ ದಾಸ್ತಾನು ತಾಜಾವಾಗಿದೆ" : "All Inventory Fresh"}
+              </div>
+              <p className="text-xs text-[#A1AEBB]">
+                {isKn
+                  ? "ಮುಂದಿನ 60 ದಿನಗಳಲ್ಲಿ ಅವಧಿ ಮುಗಿಯುವ ಯಾವುದೇ ಬ್ಯಾಚ್ ಇಲ್ಲ."
+                  : "No batches expiring within the next 60 days."}
+              </p>
             </div>
-
-            {/* Mobile Batches Cards (<md) */}
-            <div className="block md:hidden divide-y divide-white/[0.08]">
-              {batches.map((b) => {
-                const daysToExpiry = b.expiry_date
-                  ? Math.ceil((new Date(b.expiry_date).getTime() - new Date().getTime()) / (1000 * 3600 * 24))
-                  : null;
-                const isExpired = daysToExpiry !== null && daysToExpiry <= 0;
-                const isExpiringSoon = daysToExpiry !== null && daysToExpiry > 0 && daysToExpiry <= 30;
-
-                return (
-                  <div key={b.id} className="p-3.5 space-y-2 hover:bg-white/[0.02]">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-bold text-sm text-[#F8FAFC]">
-                        Batch #{b.batch_number}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          isExpired
-                            ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                            : isExpiringSoon
-                            ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                            : "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                        }`}
-                      >
-                        {isExpired ? "Expired" : isExpiringSoon ? "Expiring Soon" : "Valid"}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-center text-xs">
-                      <div>
-                        <div className="text-[10px] text-[#A1AEBB]">Quantity</div>
-                        <div className="font-mono font-bold text-sm text-[#F8FAFC]">{b.quantity}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-[#A1AEBB]">Cost</div>
-                        <div className="font-mono font-bold text-xs text-[#6EE7B7]">₹{b.purchase_cost.toFixed(2)}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-[#A1AEBB]">Received</div>
-                        <div className="font-mono text-[10.5px] text-[#A1AEBB]">{b.received_date || "—"}</div>
-                      </div>
-                    </div>
-
-                    <div className="text-[11px] text-[#A1AEBB] flex items-center justify-between pt-1">
-                      <span>Expiry:</span>
-                      <span className={`font-semibold ${isExpired ? "text-[#FB7185]" : isExpiringSoon ? "text-[#FBBF24]" : "text-[#F8FAFC]"}`}>
-                        {b.expiry_date ? `${b.expiry_date} (${daysToExpiry}d)` : "No Expiry Date"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )
-      ) : (
-        /* Near-Expiry & Clearance Alert Tab (Feature 5) */
-        expiringBatches.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
-            <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-            <div className="font-bold text-slate-700 dark:text-slate-200 text-sm">All Inventory Fresh</div>
-            <p className="mt-1">Zero batches expiring within the next 60 days. No clearance write-offs needed.</p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          ) : (
+            <div>
+              <div className="px-5 sm:px-7 py-2.5 bg-[#FBBF24]/[0.06] border-b border-[#FBBF24]/20 text-xs text-[#FBBF24] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
-                  <strong>{expiringBatches.length} batch(es)</strong> are expiring soon or already expired. Sell on discount or return to distributor to avoid 100% dead loss.
+                  {isKn
+                    ? `${filteredExpiring.length} ಬ್ಯಾಚ್‌ಗಳ ಅವಧಿ ಶೀಘ್ರ ಮುಗಿಯುತ್ತಿದೆ — ರಿಯಾಯಿತಿ ನೀಡಿ ಮಾರಿ ಅಥವಾ ವಾಪಸ್ ಮಾಡಿ.`
+                    : `${filteredExpiring.length} batch(es) expiring soon or expired — print a discount tag or return to supplier.`}
                 </span>
               </div>
-            </div>
 
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-              {/* Desktop Table (>=md) */}
+              {/* Desktop Expiry Table (>=md) */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs divide-y divide-slate-200 dark:divide-slate-800">
-                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 font-semibold">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
                     <tr>
-                      <th className="px-4 py-3">Product Name</th>
-                      <th className="px-4 py-3">Batch Number</th>
-                      <th className="px-4 py-3 text-right">Stock Qty</th>
-                      <th className="px-4 py-3 text-right">Cost Value</th>
-                      <th className="px-4 py-3">Expiry Date</th>
-                      <th className="px-4 py-3 text-center">Urgency</th>
-                      <th className="px-4 py-3 text-center">Action</th>
+                      <th className="px-5 py-3">{isKn ? "ಉತ್ಪನ್ನ & ಬ್ಯಾಚ್" : "Product & Batch"}</th>
+                      <th className="px-3 py-3 text-right">{isKn ? "ಪ್ರಮಾಣ" : "Qty"}</th>
+                      <th className="px-3 py-3 text-right">{isKn ? "ವೆಚ್ಚ ಮೌಲ್ಯ" : "At-Risk Cost"}</th>
+                      <th className="px-3 py-3">{isKn ? "ಅವಧಿ" : "Expiry"}</th>
+                      <th className="px-3 py-3 text-center">{isKn ? "ತುರ್ತು" : "Status"}</th>
+                      <th className="px-5 py-3 text-right">{isKn ? "ಕ್ರಿಯೆ" : "Action"}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {expiringBatches.map((b) => {
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {filteredExpiring.map((b) => {
                       const days = b.days_until_expiry !== undefined ? b.days_until_expiry : 0;
                       const isExpired = days < 0;
                       const isCritical = days >= 0 && days <= 15;
-                      const matchedProd = products.find((p) => p.id === b.product_id);
+                      const matchedProd = b.product_id ? productMap.get(b.product_id) : undefined;
 
                       return (
-                        <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900 dark:text-white">
+                        <tr key={b.id} className="hover:bg-white/[0.025] transition-colors">
+                          <td className="px-5 py-3">
+                            <div className="font-semibold text-[#F8FAFC] text-[13px]">
                               <KannadaText text={b.product_name || matchedProd?.name || "Product"} />
                             </div>
-                            <div className="text-[10px] text-slate-400">
-                              Batch #{b.batch_number} • Recd: {b.received_date}
+                            <div className="text-[10.5px] font-mono text-[#A1AEBB]">
+                              Batch #{b.batch_number} · {b.received_date || "—"}
                             </div>
                           </td>
-                          <td className="px-4 py-3 font-mono font-bold">{b.batch_number}</td>
-                          <td className="px-4 py-3 text-right font-bold text-slate-900 dark:text-white">
+                          <td className="px-3 py-3 text-right font-mono font-bold text-[#F8FAFC] tabular-nums">
                             {b.quantity}
                           </td>
-                          <td className="px-4 py-3 text-right text-slate-600 dark:text-slate-400">
-                            ₹{(b.quantity * b.purchase_cost).toFixed(2)}
+                          <td className="px-3 py-3 text-right font-mono text-[#FB7185] font-semibold tabular-nums">
+                            {formatMoney(b.quantity * b.purchase_cost)}
                           </td>
-                          <td className="px-4 py-3 font-semibold">
-                            <span className={isExpired ? "text-rose-600" : isCritical ? "text-amber-600" : "text-blue-600"}>
-                              {b.expiry_date} ({isExpired ? `${Math.abs(days)}d ago` : `${days}d left`})
+                          <td className="px-3 py-3 font-medium tabular-nums">
+                            <span
+                              className={
+                                isExpired
+                                  ? "text-[#FB7185] font-bold"
+                                  : isCritical
+                                  ? "text-[#FBBF24] font-bold"
+                                  : "text-[#7DD3FC]"
+                              }
+                            >
+                              {b.expiry_date} (
+                              {isExpired
+                                ? `${Math.abs(days)}d ${isKn ? "ಹಿಂದೆ" : "ago"}`
+                                : `${days}d ${isKn ? "ಬಾಕಿ" : "left"}`}
+                              )
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-3 py-3 text-center">
                             {isExpired ? (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
-                                🔴 EXPIRED
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/35">
+                                {isKn ? "ಅವಧಿ ಮುಗಿದಿದೆ" : "Expired"}
                               </span>
                             ) : isCritical ? (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                                🟠 &lt; 15 Days
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/35">
+                                &lt; 15 {isKn ? "ದಿನ" : "Days"}
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                                🟡 Within 60 Days
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#7DD3FC]/15 text-[#7DD3FC] border border-[#7DD3FC]/35">
+                                {isKn ? "60 ದಿನದೊಳಗೆ" : "Within 60d"}
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
+                          <td className="px-5 py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               {matchedProd && (
                                 <button
+                                  type="button"
                                   onClick={() => setStickerProduct(matchedProd)}
-                                  title="Print Clearance Discount Price Tag"
-                                  className="px-2 py-1 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold border border-amber-200 hover:bg-amber-100 flex items-center gap-1"
+                                  className="px-2.5 py-1 rounded-lg bg-[#FBBF24]/12 text-[#FBBF24] border border-[#FBBF24]/30 hover:bg-[#FBBF24]/20 text-[11px] font-semibold inline-flex items-center gap-1"
                                 >
                                   <Tag className="w-3 h-3" />
-                                  <span>Clearance Tag</span>
+                                  <span>{isKn ? "ಟ್ಯಾಗ್" : "Discount Tag"}</span>
                                 </button>
                               )}
                               <button
-                                onClick={() => {
-                                  if (b.product_id) {
-                                    setSelectedProductId(b.product_id);
-                                    setQuantityChange(-b.quantity);
-                                    setAdjustReason(isExpired ? "DAMAGE_OR_EXPIRY" : "VENDOR_RETURN");
-                                    setAdjustNotes(`Batch ${b.batch_number} expired on ${b.expiry_date}`);
-                                    setIsAdjustModalOpen(true);
-                                  }
-                                }}
-                                title="Write-off expired stock or record vendor return"
-                                className="px-2 py-1 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-semibold border border-rose-200 hover:bg-rose-100 flex items-center gap-1"
+                                type="button"
+                                onClick={() =>
+                                  openAdjustModal({
+                                    productId: b.product_id,
+                                    direction: "REMOVE",
+                                    qty: b.quantity,
+                                    reason: isExpired ? "Damaged / Expired" : "Supplier Return",
+                                    notes: `Batch ${b.batch_number} (Exp: ${b.expiry_date})`,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#FB7185]/12 text-[#FB7185] border border-[#FB7185]/30 hover:bg-[#FB7185]/20 text-[11px] font-semibold inline-flex items-center gap-1"
                               >
                                 <Trash2 className="w-3 h-3" />
-                                <span>{isExpired ? "Write-off" : "Vendor Return"}</span>
+                                <span>
+                                  {isExpired
+                                    ? isKn
+                                      ? "ತೆಗೆಯಿರಿ"
+                                      : "Write-off"
+                                    : isKn
+                                    ? "ವಾಪಸ್"
+                                    : "Return"}
+                                </span>
                               </button>
                             </div>
                           </td>
@@ -514,81 +913,73 @@ export const InventoryPage: React.FC = () => {
                 </table>
               </div>
 
-              {/* Mobile Near-Expiry Cards (<md) */}
+              {/* Mobile Expiry Cards (<md) */}
               <div className="block md:hidden divide-y divide-white/[0.08]">
-                {expiringBatches.map((b) => {
+                {filteredExpiring.map((b) => {
                   const days = b.days_until_expiry !== undefined ? b.days_until_expiry : 0;
                   const isExpired = days < 0;
                   const isCritical = days >= 0 && days <= 15;
-                  const matchedProd = products.find((p) => p.id === b.product_id);
+                  const matchedProd = b.product_id ? productMap.get(b.product_id) : undefined;
 
                   return (
-                    <div key={b.id} className="p-3.5 space-y-2.5 hover:bg-white/[0.02]">
+                    <div key={b.id} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-sm text-[#F8FAFC]">
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-[#F8FAFC] truncate">
                             <KannadaText text={b.product_name || matchedProd?.name || "Product"} />
                           </div>
-                          <div className="text-[10px] text-[#A1AEBB] mt-0.5 font-mono">
-                            Batch #{b.batch_number} • Recd: {b.received_date || "—"}
+                          <div className="text-[10px] font-mono text-[#A1AEBB]">
+                            Batch #{b.batch_number} · {b.expiry_date}
                           </div>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
                             isExpired
-                              ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                              ? "bg-[#FB7185]/15 text-[#FB7185] border-[#FB7185]/35"
                               : isCritical
-                              ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                              : "bg-blue-500/15 text-blue-300 border border-blue-500/30"
+                              ? "bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/35"
+                              : "bg-[#7DD3FC]/15 text-[#7DD3FC] border-[#7DD3FC]/35"
                           }`}
                         >
-                          {isExpired ? "EXPIRED" : isCritical ? "< 15 Days" : "Within 60d"}
+                          {isExpired ? `${Math.abs(days)}d ago` : `${days}d left`}
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-center text-xs">
-                        <div>
-                          <div className="text-[10px] text-[#A1AEBB]">Stock Qty</div>
-                          <div className="font-mono font-bold text-sm text-[#F8FAFC]">{b.quantity}</div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-[#A1AEBB]">At-Risk Value</div>
-                          <div className="font-mono font-bold text-xs text-[#FB7185]">₹{(b.quantity * b.purchase_cost).toFixed(2)}</div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-[#A1AEBB]">Expiry</div>
-                          <div className="font-mono text-[10.5px] font-bold text-[#F8FAFC]">
-                            {isExpired ? `${Math.abs(days)}d ago` : `${days}d left`}
-                          </div>
-                        </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#A1AEBB]">
+                          {isKn ? "ಪ್ರಮಾಣ:" : "Qty:"} <strong className="text-[#F8FAFC]">{b.quantity}</strong>
+                        </span>
+                        <span className="font-mono font-bold text-[#FB7185]">
+                          {formatMoney(b.quantity * b.purchase_cost)}
+                        </span>
                       </div>
 
-                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <div className="flex items-center justify-end gap-1.5">
                         {matchedProd && (
                           <button
                             type="button"
                             onClick={() => setStickerProduct(matchedProd)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center gap-1 active:scale-95"
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#FBBF24]/15 border border-[#FBBF24]/30 text-[#FBBF24] flex items-center gap-1"
                           >
                             <Tag className="w-3.5 h-3.5" />
-                            <span>Clearance Tag</span>
+                            <span>{isKn ? "ಟ್ಯಾಗ್" : "Tag"}</span>
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            if (b.product_id) {
-                              setSelectedProductId(b.product_id);
-                              setQuantityChange(-b.quantity);
-                              setAdjustReason(isExpired ? "DAMAGE_OR_EXPIRY" : "VENDOR_RETURN");
-                              setAdjustNotes(`Batch ${b.batch_number} expired on ${b.expiry_date}`);
-                              setIsAdjustModalOpen(true);
-                            }
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-300 flex items-center gap-1 active:scale-95"
+                          onClick={() =>
+                            openAdjustModal({
+                              productId: b.product_id,
+                              direction: "REMOVE",
+                              qty: b.quantity,
+                              reason: isExpired ? "Damaged / Expired" : "Supplier Return",
+                              notes: `Batch ${b.batch_number} (Exp: ${b.expiry_date})`,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#FB7185]/15 border border-[#FB7185]/30 text-[#FB7185] flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          <span>{isExpired ? "Write-off" : "Vendor Return"}</span>
+                          <span>{isExpired ? (isKn ? "ತೆಗೆಯಿರಿ" : "Write-off") : isKn ? "ವಾಪಸ್" : "Return"}</span>
                         </button>
                       </div>
                     </div>
@@ -596,95 +987,181 @@ export const InventoryPage: React.FC = () => {
                 })}
               </div>
             </div>
-          </div>
-        )
-      )}
+          )}
+        </div>
+      </div>
 
-      {/* Manual Stock Adjustment Modal */}
+      {/* Simple Mistake-Proof Stock Adjustment Modal */}
       {isAdjustModalOpen && (
         <div className="fixed inset-0 z-50 bg-[#080B10]/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
-          <div className="liquid-modal rounded-t-[28px] sm:rounded-2xl max-w-md w-full p-6 shadow-2xl border border-white/16 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Authorized Stock Correction</h3>
-              <button onClick={() => setIsAdjustModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-xs">
-                Close
+          <div className="liquid-modal rounded-t-[28px] sm:rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-white/16 max-h-[90vh] overflow-y-auto text-[#F8FAFC]">
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] mb-4">
+              <h3 className="text-sm font-bold text-[#F8FAFC]">
+                {isKn ? "ದಾಸ್ತಾನು ಸರಿಪಡಿಸಿ" : "Adjust Stock"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAdjustModalOpen(false)}
+                className="text-[#A1AEBB] hover:text-[#F8FAFC]"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {adjustError && (
-              <div className="mb-4 p-2.5 rounded bg-rose-50 text-rose-700 text-xs border border-rose-200">
+              <div className="mb-4 p-2.5 rounded-xl bg-[#FB7185]/12 text-[#FB7185] text-xs border border-[#FB7185]/30">
                 {adjustError}
               </div>
             )}
 
-            <form onSubmit={handleAdjustSubmit} className="space-y-3 text-xs">
+            <form onSubmit={handleAdjustSubmit} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold mb-1">Select Product *</label>
+                <label className="block font-semibold text-[#A1AEBB] mb-1">
+                  {isKn ? "ಉತ್ಪನ್ನ ಆಯ್ಕೆಮಾಡಿ *" : "Product *"}
+                </label>
                 <select
                   required
                   value={selectedProductId || ""}
-                  onChange={(e) => setSelectedProductId(Number(e.target.value))}
-                  className="w-full p-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  onChange={(e) => setSelectedProductId(Number(e.target.value) || undefined)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#080B10]/80 border border-white/[0.14] text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none"
                 >
-                  <option value="">-- Choose Product --</option>
+                  <option value="" className="bg-[#111722]">
+                    {isKn ? "-- ಉತ್ಪನ್ನ ಆಯ್ಕೆಮಾಡಿ --" : "-- Choose Product --"}
+                  </option>
                   {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (Current: {p.current_stock} {p.unit})
+                    <option key={p.id} value={p.id} className="bg-[#111722]">
+                      {p.name} ({isKn ? "ಇರುವ ದಾಸ್ತಾನು:" : "Current:"} {p.current_stock} {p.unit})
                     </option>
                   ))}
                 </select>
               </div>
 
+              {/* Add (+) vs Remove (-) Toggle */}
               <div>
-                <label className="block font-semibold mb-1">Quantity Change (+ to add, - to deduct) *</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  required
-                  value={quantityChange}
-                  onChange={(e) => setQuantityChange(Number(e.target.value))}
-                  placeholder="e.g. -2 for damaged, +5 for unrecorded receipt"
-                  className="w-full p-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
-                />
+                <label className="block font-semibold text-[#A1AEBB] mb-1">
+                  {isKn ? "ಏನು ಮಾಡಬೇಕು?" : "Action"}
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustDirection("ADD")}
+                    className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                      adjustDirection === "ADD"
+                        ? "bg-[#6EE7B7]/18 text-[#6EE7B7] border border-[#6EE7B7]/40"
+                        : "text-[#A1AEBB] hover:text-[#F8FAFC] border border-transparent"
+                    }`}
+                  >
+                    + {isKn ? "ದಾಸ್ತಾನು ಸೇರಿಸಿ" : "Add Stock"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjustDirection("REMOVE")}
+                    className={`py-2 rounded-lg text-xs font-bold transition-all ${
+                      adjustDirection === "REMOVE"
+                        ? "bg-[#FB7185]/18 text-[#FB7185] border border-[#FB7185]/40"
+                        : "text-[#A1AEBB] hover:text-[#F8FAFC] border border-transparent"
+                    }`}
+                  >
+                    − {isKn ? "ದಾಸ್ತಾನು ಕಳೆಯಿರಿ" : "Remove Stock"}
+                  </button>
+                </div>
               </div>
 
               <div>
-                <label className="block font-semibold mb-1">Audit Reason (Mandatory) *</label>
+                <label className="block font-semibold text-[#A1AEBB] mb-1">
+                  {isKn ? "ಪ್ರಮಾಣ *" : "Quantity *"}
+                </label>
+                <input
+                  type="number"
+                  min="0.001"
+                  step="any"
+                  required
+                  value={adjustQty}
+                  onChange={(e) => setAdjustQty(e.target.value)}
+                  placeholder="e.g. 5"
+                  className="w-full px-3 py-2 rounded-xl bg-[#080B10]/80 border border-white/[0.14] text-[#F8FAFC] font-mono font-bold focus:border-[#5EEAD4] focus:outline-none"
+                />
+                {selectedProduct && parsedAdjustQty > 0 && previewNewStock !== null && (
+                  <div className="mt-1.5 text-[11px] flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]">
+                    <span className="text-[#A1AEBB]">
+                      {isKn ? "ಹೊಸ ದಾಸ್ತಾನು:" : "New Stock:"}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums">
+                      <span className="text-[#A1AEBB]">{selectedProduct.current_stock}</span>
+                      <span className="mx-1.5 text-white/30">→</span>
+                      <span className={previewNewStock < 0 ? "text-[#FB7185]" : "text-[#6EE7B7]"}>
+                        {previewNewStock} {selectedProduct.unit}
+                      </span>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#A1AEBB] mb-1">
+                  {isKn ? "ಕಾರಣ *" : "Reason *"}
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {QUICK_REASONS.map((r) => (
+                    <button
+                      key={r.key}
+                      type="button"
+                      onClick={() => setAdjustReason(isKn ? r.kn : r.key)}
+                      className={`px-2 py-1 rounded-md text-[10.5px] font-medium border transition-colors ${
+                        adjustReason === (isKn ? r.kn : r.key)
+                          ? "bg-[#5EEAD4]/18 text-[#6EE7B7] border-[#5EEAD4]/40"
+                          : "bg-white/[0.04] text-[#A1AEBB] border-white/[0.1] hover:text-[#F8FAFC]"
+                      }`}
+                    >
+                      {isKn ? r.kn : r.key}
+                    </button>
+                  ))}
+                </div>
                 <input
                   type="text"
                   required
                   minLength={3}
                   value={adjustReason}
                   onChange={(e) => setAdjustReason(e.target.value)}
-                  placeholder="e.g. Physical inventory breakage / damaged packaging"
-                  className="w-full p-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  placeholder={isKn ? "ಕಾರಣ ಬರೆಯಿರಿ..." : "Or type a custom reason..."}
+                  className="w-full px-3 py-2 rounded-xl bg-[#080B10]/80 border border-white/[0.14] text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold mb-1">Additional Notes</label>
+                <label className="block font-semibold text-[#A1AEBB] mb-1">
+                  {isKn ? "ಹೆಚ್ಚುವರಿ ಟಿಪ್ಪಣಿ (ಐಚ್ಛಿಕ)" : "Notes (optional)"}
+                </label>
                 <textarea
                   rows={2}
                   value={adjustNotes}
                   onChange={(e) => setAdjustNotes(e.target.value)}
-                  placeholder="Optional audit context..."
-                  className="w-full p-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  placeholder={isKn ? "ಐಚ್ಛಿಕ ವಿವರ..." : "Optional details..."}
+                  className="w-full px-3 py-2 rounded-xl bg-[#080B10]/80 border border-white/[0.14] text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none"
                 />
               </div>
 
-              <div className="pt-4 flex justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="pt-3 flex justify-end gap-2 border-t border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => setIsAdjustModalOpen(false)}
-                  className="px-4 py-2 rounded border text-slate-600 hover:bg-slate-100"
+                  className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
                 >
-                  Cancel
+                  {isKn ? "ರದ್ದುಮಾಡಿ" : "Cancel"}
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded bg-emerald-600 text-white font-bold hover:bg-emerald-700 shadow-sm"
+                  disabled={adjustSubmitting}
+                  className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
                 >
-                  Record Correction
+                  {adjustSubmitting
+                    ? isKn
+                      ? "ಉಳಿಸಲಾಗುತ್ತಿದೆ..."
+                      : "Saving..."
+                    : isKn
+                    ? "ಉಳಿಸಿ"
+                    : "Save Adjustment"}
                 </button>
               </div>
             </form>
