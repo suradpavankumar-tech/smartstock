@@ -4,9 +4,7 @@ import {
   Plus,
   Upload,
   Search,
-  AlertTriangle,
   Archive,
-  CheckCircle2,
   RefreshCw,
   Pencil,
   Tag,
@@ -16,8 +14,10 @@ import {
   Camera,
   AlertCircle,
   Layers,
-  ShieldCheck,
   Filter,
+  ArrowUpDown,
+  ChevronDown,
+  FileSpreadsheet,
 } from "lucide-react";
 import { api } from "../services/api";
 import {
@@ -39,6 +39,7 @@ import { ArchiveConfirmModal, ArchiveTarget } from "../features/products/Archive
 
 type ViewTab = "CATALOGUE" | "CATEGORIES";
 type StockStatusTab = "ALL" | "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
+type ProductSortOption = "NAME_ASC" | "STOCK_LOW" | "PRICE_HIGH" | "MARGIN_HIGH";
 
 const toLocalISODate = (dateObj: Date): string => {
   const y = dateObj.getFullYear();
@@ -46,14 +47,6 @@ const toLocalISODate = (dateObj: Date): string => {
   const d = String(dateObj.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 };
-
-const SPECTRUM_DOT_STYLES = [
-  "bg-[#5EEAD4]",
-  "bg-[#7DD3FC]",
-  "bg-[#A78BFA]",
-  "bg-[#6EE7B7]",
-  "bg-[#FBBF24]",
-];
 
 interface ProductsPageProps {
   initialTab?: ViewTab;
@@ -76,6 +69,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<number | undefined>();
   const [stockFilter, setStockFilter] = useState<StockStatusTab>("ALL");
+  const [sortBy, setSortBy] = useState<ProductSortOption>("NAME_ASC");
+  const [showCsvMenu, setShowCsvMenu] = useState(false);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
 
   // Create Product Modal State
@@ -218,26 +213,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
     return map;
   }, [products]);
 
-  const topCategoryBreakdown = useMemo(() => {
-    return categories
-      .map((cat) => {
-        const st = categoryStats.get(cat.id);
-        return {
-          id: cat.id,
-          name: cat.name,
-          section: cat.section_name,
-          skuCount: st?.skuCount ?? (cat.product_count || 0),
-          costValue: st?.costValue ?? 0,
-        };
-      })
-      .filter((c) => c.skuCount > 0)
-      .sort((a, b) => b.skuCount - a.skuCount || b.costValue - a.costValue)
-      .slice(0, 5);
-  }, [categories, categoryStats]);
-
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return products.filter((p) => {
+    const matched = products.filter((p) => {
       if (q) {
         const matchName = p.name.toLowerCase().includes(q);
         const matchSku = (p.sku || "").toLowerCase().includes(q);
@@ -258,7 +236,22 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
 
       return true;
     });
-  }, [products, search, selectedCategory, stockFilter]);
+
+    return [...matched].sort((a, b) => {
+      if (sortBy === "STOCK_LOW") {
+        return (a.current_stock || 0) - (b.current_stock || 0) || a.name.localeCompare(b.name);
+      }
+      if (sortBy === "PRICE_HIGH") {
+        return (b.selling_price || 0) - (a.selling_price || 0);
+      }
+      if (sortBy === "MARGIN_HIGH") {
+        const mA = a.selling_price > 0 ? (a.selling_price - a.purchase_cost) / a.selling_price : -1;
+        const mB = b.selling_price > 0 ? (b.selling_price - b.purchase_cost) / b.selling_price : -1;
+        return mB - mA;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [products, search, selectedCategory, stockFilter, sortBy]);
 
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -520,8 +513,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
     <div className="max-w-7xl mx-auto pb-2">
       {/* Product Catalogue Terminal */}
       <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl">
-        {/* 1. Terminal Header & Primary Toolbar */}
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
+        {/* 1. Clean Header & Primary Action */}
+        <div className="relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
               <Package className="w-4 h-4 text-[#6EE7B7]" />
@@ -529,17 +522,21 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-[#6EE7B7] tracking-wider uppercase">
-                  {t("navProducts")}
+                  {activeTab === "CATEGORIES"
+                    ? isKn
+                      ? "ವರ್ಗಗಳು ಮತ್ತು ವಿಭಾಗಗಳು"
+                      : "Categories & Aisles"
+                    : t("navProducts")}
                 </span>
                 <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.1] text-[#A1AEBB] tabular-nums">
-                  {catalogueStats.totalSkus} SKUs · {catalogueStats.categoriesCount}{" "}
-                  {catalogueStats.categoriesCount === 1 ? "Category" : "Categories"}
+                  {catalogueStats.totalSkus} {isKn ? "ವಸ್ತುಗಳು" : "items"} · {catalogueStats.categoriesCount}{" "}
+                  {isKn ? "ವರ್ಗಗಳು" : catalogueStats.categoriesCount === 1 ? "category" : "categories"}
                 </span>
               </div>
               <p className="text-[11.5px] text-[#A1AEBB] mt-0.5">
                 {isKn
-                  ? "ಅಂಗಡಿ ವಸ್ತುಗಳ ಕ್ಯಾಟಲಾಗ್, ವಿಭಾಗಗಳು, ಬೆಲೆ, ಬಾರ್‌ಕೋಡ್ ಲೇಬಲ್ ಮತ್ತು ಕನಿಷ್ಠ ದಾಸ್ತಾನು ನಿರ್ವಹಣೆ"
-                  : "Manage store SKUs, aisle sections, barcodes, wholesale margins & reorder thresholds"}
+                  ? "ಅಂಗಡಿ ವಸ್ತುಗಳು, ಬೆಲೆ, ಬಾರ್‌ಕೋಡ್ ಮತ್ತು ವರ್ಗಗಳನ್ನು ಸುಲಭವಾಗಿ ನಿರ್ವಹಿಸಿ"
+                  : "Simple list of your shop items, prices, stock levels, and categories"}
               </p>
             </div>
           </div>
@@ -555,56 +552,88 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-[#5EEAD4]" : ""}`} />
             </button>
 
-            <button
-              type="button"
-              onClick={openCategoryCreateModal}
-              className="liquid-btn-secondary px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <FolderPlus className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span>{isKn ? "+ ವರ್ಗ" : "+ Category"}</span>
-            </button>
+            {/* Compact CSV Import/Export Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowCsvMenu((v) => !v)}
+                onBlur={() => setTimeout(() => setShowCsvMenu(false), 160)}
+                className="liquid-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                <span>CSV</span>
+                <ChevronDown className="w-3 h-3 text-[#A1AEBB]" />
+              </button>
 
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={isExporting}
-              className="liquid-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
-              title="Download catalogue as Excel/CSV"
-            >
-              <Download className="w-3.5 h-3.5 text-[#7DD3FC]" />
-              <span>{isExporting ? "Exporting..." : "Export"}</span>
-            </button>
+              {showCsvMenu && (
+                <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-[#111722] border border-white/[0.14] shadow-[0_14px_35px_rgba(0,0,0,0.85)] z-30 py-1 overflow-hidden">
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setShowCsvMenu(false);
+                      setImportFile(null);
+                      setPreviewResult(null);
+                      setImportSuccessResult(null);
+                      setImportError(null);
+                      setIsImportModalOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs text-[#F8FAFC] hover:bg-white/[0.06] flex items-center gap-2"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    <span>{isKn ? "CSV ಆಮದು" : "Import CSV"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isExporting}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setShowCsvMenu(false);
+                      handleExportCsv();
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs text-[#F8FAFC] hover:bg-white/[0.06] flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#7DD3FC]" />
+                    <span>
+                      {isExporting
+                        ? isKn
+                          ? "ಡೌನ್‌ಲೋಡ್..."
+                          : "Exporting..."
+                        : isKn
+                        ? "CSV ಡೌನ್‌ಲೋಡ್"
+                        : "Export CSV"}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setImportFile(null);
-                setPreviewResult(null);
-                setImportSuccessResult(null);
-                setImportError(null);
-                setIsImportModalOpen(true);
-              }}
-              className="liquid-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#A78BFA]" />
-              <span>Import CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                resetCreateForm();
-                setIsCreateModalOpen(true);
-              }}
-              className="liquid-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isKn ? "ಉತ್ಪನ್ನ ಸೇರಿಸಿ" : "Add Product"}</span>
-            </button>
+            {activeTab === "CATEGORIES" ? (
+              <button
+                type="button"
+                onClick={openCategoryCreateModal}
+                className="liquid-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <FolderPlus className="w-4 h-4" />
+                <span>{isKn ? "ಹೊಸ ವರ್ಗ" : "Add Category"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  resetCreateForm();
+                  setIsCreateModalOpen(true);
+                }}
+                className="liquid-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isKn ? "ಉತ್ಪನ್ನ ಸೇರಿಸಿ" : "Add Product"}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Workspace Mode Sub-bar (Catalogue vs Categories & Aisles) */}
+        {/* Mode Tabs: Products vs Categories */}
         <div className="relative z-10 px-5 sm:px-7 pt-2.5 flex items-center justify-between border-b border-white/[0.08] bg-[#080B10]/20">
           <div className="flex items-center gap-6 text-xs font-semibold">
             <button
@@ -616,7 +645,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                   : "text-[#A1AEBB] hover:text-[#F8FAFC]"
               }`}
             >
-              {isKn ? "ಉತ್ಪನ್ನಗಳ ಪಟ್ಟಿ" : "Catalogue"}
+              {isKn ? "ಉತ್ಪನ್ನಗಳು" : "Products"}
               <span className="ml-1.5 text-[10.5px] font-mono text-[#A1AEBB] tabular-nums">
                 ({catalogueStats.totalSkus})
               </span>
@@ -643,190 +672,102 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
               )}
             </button>
           </div>
-
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[10.5px] font-mono text-[#A1AEBB]/80 pb-2">
-            <span>Real-time GST &amp; barcode pricing</span>
-          </span>
         </div>
 
-        {/* 2. Cardless Architectural 4-Column KPI Telemetry Strip */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
-          {/* Col 1: Active SKUs */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಸಕ್ರಿಯ ಉತ್ಪನ್ನಗಳು" : "Active Catalogue"}
+        {/* 2. Calm 3-Number Summary Strip */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          {/* Stat 1: Total Products */}
+          <div className="px-5 sm:px-6 py-3.5">
+            <div className="text-[11px] font-medium text-[#A1AEBB]">
+              {isKn ? "ಒಟ್ಟು ಉತ್ಪನ್ನಗಳು" : "Total Products"}
+            </div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-2xl font-extrabold text-[#F8FAFC] tabular-nums">
+                {catalogueStats.totalSkus}
               </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6EE7B7] tabular-nums whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#6EE7B7]" />
-                {catalogueStats.inStockCount} healthy
+              <span className="text-xs text-[#6EE7B7] font-medium tabular-nums">
+                {catalogueStats.inStockCount} {isKn ? "ಲಭ್ಯ" : "in stock"}
               </span>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {catalogueStats.totalSkus}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">
-                {catalogueStats.totalSkus === 1 ? "SKU" : "SKUs"}
-              </span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Low: {catalogueStats.lowStockCount}</span>
-              <span className={catalogueStats.outOfStockCount > 0 ? "text-[#FB7185] font-semibold" : ""}>
-                Out: {catalogueStats.outOfStockCount}
-              </span>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1">
+              {catalogueStats.categoriesCount} {isKn ? "ವರ್ಗಗಳು" : "categories"} · {catalogueStats.uniqueSections}{" "}
+              {isKn ? "ವಿಭಾಗಗಳು" : "aisles"}
             </div>
           </div>
 
-          {/* Col 2: Stock Valuation (Cost vs Retail) */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
+          {/* Stat 2: Need Restock (Clickable 1-Tap Filter) */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("CATALOGUE");
+              setStockFilter(
+                catalogueStats.outOfStockCount > 0
+                  ? "OUT_OF_STOCK"
+                  : catalogueStats.lowStockCount > 0
+                  ? "LOW_STOCK"
+                  : "ALL"
+              );
+            }}
+            className="px-5 sm:px-6 py-3.5 text-left hover:bg-white/[0.025] transition-colors"
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ದಾಸ್ತಾನು ವೆಚ್ಚ ಮೌಲ್ಯ" : "Stock Value (Cost)"}
+              <span className="text-[11px] font-medium text-[#A1AEBB]">
+                {isKn ? "ಮರುಪೂರಣ ಅಗತ್ಯ" : "Need Restock"}
               </span>
-              <span className="text-[11px] font-medium text-[#7DD3FC] whitespace-nowrap">
-                Cost Basis
-              </span>
-            </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {formatMoney(catalogueStats.totalCostVal)}
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>
-                Retail Value:{" "}
-                <strong className="text-[#7DD3FC] font-semibold">
-                  {formatMoney(catalogueStats.totalRetailVal)}
-                </strong>
-              </span>
-            </div>
-          </div>
-
-          {/* Col 3: Reorder Watchlist */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಕಡಿಮೆ ದಾಸ್ತಾನು ಎಚ್ಚರಿಕೆ" : "Reorder Attention"}
-              </span>
-              {catalogueStats.attentionCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("CATALOGUE");
-                    setStockFilter(
-                      catalogueStats.lowStockCount > 0 ? "LOW_STOCK" : "OUT_OF_STOCK"
-                    );
-                  }}
-                  className="text-[11px] font-semibold text-[#FBBF24] hover:underline whitespace-nowrap"
-                >
-                  Inspect Alerts →
-                </button>
-              ) : (
-                <span className="text-[11px] font-semibold text-[#6EE7B7]">Stock Optimal</span>
+              {catalogueStats.attentionCount > 0 && (
+                <span className="text-[10.5px] font-semibold text-[#FBBF24]">
+                  {isKn ? "ನೋಡಿ →" : "View →"}
+                </span>
               )}
             </div>
-            <div
-              className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
-                catalogueStats.outOfStockCount > 0
-                  ? "text-[#FB7185]"
-                  : catalogueStats.lowStockCount > 0
-                  ? "text-[#FBBF24]"
-                  : "text-[#6EE7B7]"
-              }`}
-            >
-              {catalogueStats.attentionCount}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">
-                {catalogueStats.attentionCount === 1 ? "item" : "items"}
-              </span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>{catalogueStats.lowStockCount} low buffer</span>
-              <span className={catalogueStats.outOfStockCount > 0 ? "text-[#FB7185]" : ""}>
-                {catalogueStats.outOfStockCount} depleted
-              </span>
-            </div>
-          </div>
-
-          {/* Col 4: Store Categories & Aisles */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಅಂಗಡಿ ವರ್ಗಗಳು" : "Categories & Aisles"}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveTab(activeTab === "CATALOGUE" ? "CATEGORIES" : "CATALOGUE")
-                }
-                className="text-[11px] font-semibold text-[#A78BFA] hover:underline whitespace-nowrap"
+            <div className="flex items-baseline gap-2 mt-1">
+              <span
+                className={`text-2xl font-extrabold tabular-nums ${
+                  catalogueStats.outOfStockCount > 0
+                    ? "text-[#FB7185]"
+                    : catalogueStats.lowStockCount > 0
+                    ? "text-[#FBBF24]"
+                    : "text-[#6EE7B7]"
+                }`}
               >
-                {activeTab === "CATALOGUE" ? "Manage Aisles →" : "View Catalogue →"}
-              </button>
-            </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {catalogueStats.categoriesCount}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">
-                across {catalogueStats.uniqueSections} aisles
+                {catalogueStats.attentionCount}
+              </span>
+              <span className="text-xs text-[#A1AEBB]">
+                {catalogueStats.attentionCount === 0
+                  ? isKn
+                    ? "ಎಲ್ಲಾ ಸರಿ"
+                    : "All stocked"
+                  : isKn
+                  ? "ವಸ್ತುಗಳು"
+                  : "items"}
               </span>
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
-              <span>Shelf & section mapping</span>
-              <span className="text-[#A78BFA] font-medium">Organized</span>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1 tabular-nums">
+              {catalogueStats.lowStockCount} {isKn ? "ಕಡಿಮೆ" : "low"} ·{" "}
+              <span className={catalogueStats.outOfStockCount > 0 ? "text-[#FB7185] font-semibold" : ""}>
+                {catalogueStats.outOfStockCount} {isKn ? "ಖಾಲಿ" : "out of stock"}
+              </span>
+            </div>
+          </button>
+
+          {/* Stat 3: Stock Value */}
+          <div className="px-5 sm:px-6 py-3.5">
+            <div className="text-[11px] font-medium text-[#A1AEBB]">
+              {isKn ? "ದಾಸ್ತಾನು ಮೌಲ್ಯ (ಖರೀದಿ)" : "Stock Value (Cost)"}
+            </div>
+            <div className="text-2xl font-extrabold text-[#F8FAFC] tabular-nums mt-1">
+              {formatMoney(catalogueStats.totalCostVal)}
+            </div>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1 tabular-nums">
+              {isKn ? "ಮಾರಾಟ ಮೌಲ್ಯ:" : "Selling value:"}{" "}
+              <strong className="text-[#7DD3FC] font-semibold">
+                {formatMoney(catalogueStats.totalRetailVal)}
+              </strong>
             </div>
           </div>
         </div>
 
-        {/* 3. Integrated Category SKU Distribution Bar */}
-        {topCategoryBreakdown.length > 0 && activeTab === "CATALOGUE" && (
-          <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] bg-[#080B10]/20 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#A1AEBB]">
-                {isKn ? "ಪ್ರಮುಖ ವರ್ಗಗಳ ಹಂಚಿಕೆ" : "Top Category Mix (Click to Filter)"}
-              </span>
-              <div className="flex flex-wrap items-center gap-3 text-[11px]">
-                {topCategoryBreakdown.map((cat, idx) => {
-                  const isFiltered = selectedCategory === cat.id;
-                  const dotClass = SPECTRUM_DOT_STYLES[idx % SPECTRUM_DOT_STYLES.length];
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() =>
-                        setSelectedCategory(isFiltered ? undefined : cat.id)
-                      }
-                      className={`inline-flex items-center gap-1.5 transition-opacity tabular-nums ${
-                        selectedCategory !== undefined && !isFiltered
-                          ? "opacity-45 hover:opacity-85"
-                          : "opacity-100"
-                      }`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${dotClass}`} />
-                      <span className="text-[#A1AEBB] font-medium">
-                        <KannadaText text={cat.name} />
-                      </span>
-                      <span className="text-[#F8FAFC] font-semibold">{cat.skuCount}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-px">
-              {topCategoryBreakdown.map((cat, idx) => {
-                const totalShown = topCategoryBreakdown.reduce((s, c) => s + c.skuCount, 0);
-                const pct = totalShown > 0 ? (cat.skuCount / totalShown) * 100 : 0;
-                const dotClass = SPECTRUM_DOT_STYLES[idx % SPECTRUM_DOT_STYLES.length];
-                return (
-                  <div
-                    key={cat.id}
-                    style={{ width: `${pct}%` }}
-                    title={`${cat.name} (${cat.section}): ${cat.skuCount} SKUs`}
-                    className={`h-full transition-all duration-500 ${dotClass}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* 4. Integrated Search, Stock Underline Tabs & Category Filter */}
+        {/* 3. Search, Stock Tabs, Category Filter & Quick Sort */}
         <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Search + Camera Scanner */}
           <div className="flex items-center gap-2 flex-1 lg:max-w-md">
@@ -914,26 +855,51 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                 })}
               </div>
 
-              {/* Category Select */}
-              <div className="flex items-center gap-2 shrink-0">
-                <Filter className="w-3.5 h-3.5 text-[#A1AEBB]" />
-                <select
-                  value={selectedCategory || ""}
-                  onChange={(e) =>
-                    setSelectedCategory(e.target.value ? Number(e.target.value) : undefined)
-                  }
-                  aria-label="Filter by category"
-                  className="px-3 py-1.5 bg-[#080B10]/80 border border-white/[0.12] rounded-xl text-xs font-medium text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
-                >
-                  <option value="" className="bg-[#111722] text-[#F8FAFC]">
-                    All Categories & Sections
-                  </option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-[#111722] text-[#F8FAFC]">
-                      {tData(c.section_name)} › {tData(c.name)}
+              {/* Category Filter & Quick Sort */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <Filter className="w-3.5 h-3.5 text-[#A1AEBB]" />
+                  <select
+                    value={selectedCategory || ""}
+                    onChange={(e) =>
+                      setSelectedCategory(e.target.value ? Number(e.target.value) : undefined)
+                    }
+                    aria-label={isKn ? "ವರ್ಗದ ಪ್ರಕಾರ ಫಿಲ್ಟರ್" : "Filter by category"}
+                    className="px-2.5 py-1.5 bg-[#080B10]/80 border border-white/[0.12] rounded-xl text-xs font-medium text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
+                  >
+                    <option value="" className="bg-[#111722] text-[#F8FAFC]">
+                      {isKn ? "ಎಲ್ಲಾ ವರ್ಗಗಳು" : "All Categories"}
                     </option>
-                  ))}
-                </select>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-[#111722] text-[#F8FAFC]">
+                        {tData(c.section_name)} › {tData(c.name)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[#A1AEBB]" />
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as ProductSortOption)}
+                    aria-label={isKn ? "ವಿಂಗಡಿಸಿ" : "Sort products"}
+                    className="px-2.5 py-1.5 bg-[#080B10]/80 border border-white/[0.12] rounded-xl text-xs font-medium text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
+                  >
+                    <option value="NAME_ASC" className="bg-[#111722] text-[#F8FAFC]">
+                      {isKn ? "ಹೆಸರು (A–Z)" : "Name (A–Z)"}
+                    </option>
+                    <option value="STOCK_LOW" className="bg-[#111722] text-[#F8FAFC]">
+                      {isKn ? "ಕಡಿಮೆ ದಾಸ್ತಾನು ಮೊದಲು" : "Lowest Stock First"}
+                    </option>
+                    <option value="PRICE_HIGH" className="bg-[#111722] text-[#F8FAFC]">
+                      {isKn ? "ಹೆಚ್ಚಿನ ಬೆಲೆ ಮೊದಲು" : "Price: High to Low"}
+                    </option>
+                    <option value="MARGIN_HIGH" className="bg-[#111722] text-[#F8FAFC]">
+                      {isKn ? "ಹೆಚ್ಚಿನ ಲಾಭ ಮೊದಲು" : "Best Margin"}
+                    </option>
+                  </select>
+                </div>
               </div>
             </div>
           )}
@@ -1013,19 +979,17 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
               </div>
             ) : (
               <>
-                {/* Desktop Product Table (>=md) */}
+                {/* Clean 6-Column Desktop Product Table (>=md) */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
                       <tr>
-                        <th className="px-4 sm:px-6 py-3">Product & Unit</th>
-                        <th className="px-2.5 py-3 whitespace-nowrap">SKU / Barcode</th>
-                        <th className="px-2.5 py-3">Section · Category</th>
-                        <th className="px-2.5 py-3 text-right whitespace-nowrap">Cost & Margin</th>
-                        <th className="px-2.5 py-3 text-right whitespace-nowrap">Selling Price</th>
-                        <th className="px-2.5 py-3 text-right whitespace-nowrap">Stock Level</th>
-                        <th className="px-2.5 py-3 text-center">Status</th>
-                        <th className="px-4 sm:px-6 py-3 text-right">Actions</th>
+                        <th className="px-5 sm:px-6 py-3">{isKn ? "ಉತ್ಪನ್ನ" : "Product"}</th>
+                        <th className="px-3 py-3">{isKn ? "ವರ್ಗ" : "Category"}</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">{isKn ? "ಖರೀದಿ & ಲಾಭ" : "Cost & Margin"}</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">{isKn ? "ಮಾರಾಟ ಬೆಲೆ" : "Selling Price"}</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">{isKn ? "ದಾಸ್ತಾನು" : "Stock"}</th>
+                        <th className="px-5 sm:px-6 py-3 text-right">{isKn ? "ಕ್ರಿಯೆಗಳು" : "Actions"}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.06]">
@@ -1042,25 +1006,20 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                             key={p.id}
                             className="border-l-2 border-l-transparent hover:border-l-[#5EEAD4]/75 hover:bg-white/[0.025] transition-all"
                           >
-                            <td className="px-4 sm:px-6 py-3">
+                            <td className="px-5 sm:px-6 py-3">
                               <div className="font-semibold text-[#F8FAFC] text-[13px] leading-snug">
                                 <KannadaText text={p.name} />
                               </div>
-                              <div className="text-[10.5px] text-[#A1AEBB] mt-0.5 flex items-center gap-1.5">
+                              <div className="text-[10.5px] text-[#A1AEBB]/80 mt-0.5 flex flex-wrap items-center gap-1.5 font-mono">
                                 <span>
-                                  {isKn ? "ಪ್ರಮಾಣ:" : "Unit:"} <KannadaText text={p.unit} />
+                                  <KannadaText text={p.unit} />
                                 </span>
+                                {p.sku && <span>· {p.sku}</span>}
+                                {p.barcode && <span>· {p.barcode}</span>}
                               </div>
                             </td>
 
-                            <td className="px-2.5 py-3 font-mono text-[11px] text-[#A1AEBB] tabular-nums whitespace-nowrap">
-                              <div className="text-[#F8FAFC]/85">{p.sku || "—"}</div>
-                              <div className="text-[10px] text-[#A1AEBB]/70">
-                                {p.barcode || "No barcode"}
-                              </div>
-                            </td>
-
-                            <td className="px-2.5 py-3 whitespace-nowrap">
+                            <td className="px-3 py-3 whitespace-nowrap">
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-medium bg-white/[0.05] border border-white/[0.1] text-[#A1AEBB]">
                                 <span className="text-[#7DD3FC]">
                                   <KannadaText text={p.section_name || "General"} />
@@ -1072,7 +1031,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                               </span>
                             </td>
 
-                            <td className="px-2.5 py-3 text-right whitespace-nowrap tabular-nums">
+                            <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
                               <div className="font-mono text-[#A1AEBB]">
                                 {formatMoney(p.purchase_cost)}
                               </div>
@@ -1086,12 +1045,12 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                                       : "text-[#FB7185]"
                                   }`}
                                 >
-                                  {marginPct.toFixed(1)}% margin
+                                  {marginPct.toFixed(0)}% {isKn ? "ಲಾಭ" : "margin"}
                                 </div>
                               )}
                             </td>
 
-                            <td className="px-2.5 py-3 text-right whitespace-nowrap tabular-nums">
+                            <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
                               <div className="font-mono font-bold text-[13px] text-[#F8FAFC]">
                                 {formatMoney(p.selling_price)}
                               </div>
@@ -1102,45 +1061,42 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                               )}
                             </td>
 
-                            <td className="px-2.5 py-3 text-right whitespace-nowrap tabular-nums">
-                              <div
-                                className={`font-mono font-bold text-[13px] ${
-                                  isOut
-                                    ? "text-[#FB7185]"
-                                    : isLow
-                                    ? "text-[#FBBF24]"
-                                    : "text-[#6EE7B7]"
-                                }`}
-                              >
-                                {p.current_stock} <KannadaText text={p.unit} />
+                            <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    isOut ? "bg-[#FB7185]" : isLow ? "bg-[#FBBF24]" : "bg-[#6EE7B7]"
+                                  }`}
+                                />
+                                <span
+                                  className={`font-mono font-bold text-[13px] ${
+                                    isOut
+                                      ? "text-[#FB7185]"
+                                      : isLow
+                                      ? "text-[#FBBF24]"
+                                      : "text-[#6EE7B7]"
+                                  }`}
+                                >
+                                  {p.current_stock} <KannadaText text={p.unit} />
+                                </span>
                               </div>
                               <div className="text-[10px] text-[#A1AEBB]/75">
-                                {isKn ? "ಕನಿಷ್ಠ:" : "Min:"} {p.reorder_threshold}
+                                {isOut
+                                  ? isKn
+                                    ? "ಖಾಲಿಯಾಗಿದೆ"
+                                    : "Out of stock"
+                                  : isLow
+                                  ? `${isKn ? "ಕಡಿಮೆ · ಕನಿಷ್ಠ" : "Low · Min"} ${p.reorder_threshold}`
+                                  : `${isKn ? "ಕನಿಷ್ಠ:" : "Min:"} ${p.reorder_threshold}`}
                               </div>
                             </td>
 
-                            <td className="px-2.5 py-3 text-center whitespace-nowrap">
-                              {isOut ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#FB7185]/12 text-[#FB7185] border border-[#FB7185]/35">
-                                  {isKn ? "ಖಾಲಿಯಾಗಿದೆ (Out)" : "Out of Stock"}
-                                </span>
-                              ) : isLow ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#FBBF24]/12 text-[#FBBF24] border border-[#FBBF24]/35">
-                                  {isKn ? "ಕಡಿಮೆ ದಾಸ್ತಾನು" : "Low Stock"}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#6EE7B7]/12 text-[#6EE7B7] border border-[#6EE7B7]/35">
-                                  {isKn ? "ಲಭ್ಯವಿದೆ" : "In Stock"}
-                                </span>
-                              )}
-                            </td>
-
-                            <td className="px-4 sm:px-6 py-3 text-right whitespace-nowrap">
+                            <td className="px-5 sm:px-6 py-3 text-right whitespace-nowrap">
                               <div className="inline-flex items-center justify-end gap-1">
                                 <button
                                   type="button"
                                   onClick={() => setSelectedProductForStickers(p)}
-                                  title="Generate & Print Barcode / Price Sticker"
+                                  title={isKn ? "ಬಾರ್‌ಕೋಡ್ ಸ್ಟಿಕ್ಕರ್ ಪ್ರಿಂಟ್" : "Print Barcode Sticker"}
                                   aria-label={`Print barcode stickers for ${p.name}`}
                                   className="p-1.5 rounded-lg text-[#6EE7B7]/85 hover:text-[#6EE7B7] hover:bg-[#5EEAD4]/10 transition-colors"
                                 >
@@ -1149,7 +1105,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                                 <button
                                   type="button"
                                   onClick={() => openEditModal(p)}
-                                  title="Edit Product & Pricing"
+                                  title={isKn ? "ತಿದ್ದುಪಡಿ" : "Edit Product"}
                                   aria-label={`Edit ${p.name}`}
                                   className="p-1.5 rounded-lg text-[#A1AEBB] hover:text-[#7DD3FC] hover:bg-[#7DD3FC]/10 transition-colors"
                                 >
@@ -1165,7 +1121,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                                       name: p.name,
                                     });
                                   }}
-                                  title="Archive Product"
+                                  title={isKn ? "ಆರ್ಕೈವ್ ಮಾಡಿ" : "Archive Product"}
                                   aria-label={`Archive ${p.name}`}
                                   className="p-1.5 rounded-lg text-[#A1AEBB]/70 hover:text-[#FB7185] hover:bg-[#FB7185]/10 transition-colors"
                                 >
@@ -1316,13 +1272,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
                   <tr>
-                    <th className="px-5 sm:px-7 py-3">Store Aisle / Section</th>
-                    <th className="px-4 py-3">Category Name</th>
-                    <th className="px-4 py-3">Notes / Description</th>
-                    <th className="px-4 py-3 text-right">Linked SKUs</th>
-                    <th className="px-4 py-3 text-right">Units On Shelf</th>
-                    <th className="px-4 py-3 text-right">Stock Valuation</th>
-                    <th className="px-5 sm:px-7 py-3 text-right">Actions</th>
+                    <th className="px-5 sm:px-7 py-3">{isKn ? "ವಿಭಾಗ / ಐಲ್" : "Aisle / Section"}</th>
+                    <th className="px-4 py-3">{isKn ? "ವರ್ಗ" : "Category"}</th>
+                    <th className="px-4 py-3">{isKn ? "ಟಿಪ್ಪಣಿ" : "Notes"}</th>
+                    <th className="px-4 py-3 text-right">{isKn ? "ವಸ್ತುಗಳು" : "Items"}</th>
+                    <th className="px-4 py-3 text-right">{isKn ? "ದಾಸ್ತಾನು" : "Stock Qty"}</th>
+                    <th className="px-4 py-3 text-right">{isKn ? "ಮೌಲ್ಯ" : "Stock Value"}</th>
+                    <th className="px-5 sm:px-7 py-3 text-right">{isKn ? "ಕ್ರಿಯೆಗಳು" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -1366,7 +1322,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                               }}
                               className="liquid-btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#7DD3FC]"
                             >
-                              View SKUs
+                              {isKn ? "ವಸ್ತುಗಳನ್ನು ನೋಡಿ" : "View Items"}
                             </button>
                             <button
                               type="button"
@@ -1428,15 +1384,15 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
 
                     <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-white/[0.03] border border-white/[0.06] text-center text-xs">
                       <div>
-                        <div className="text-[10px] text-[#A1AEBB]">SKUs</div>
+                        <div className="text-[10px] text-[#A1AEBB]">{isKn ? "ವಸ್ತುಗಳು" : "Items"}</div>
                         <div className="font-mono font-bold text-sm text-[#F8FAFC]">{skuCount}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[#A1AEBB]">Units</div>
+                        <div className="text-[10px] text-[#A1AEBB]">{isKn ? "ದಾಸ್ತಾನು" : "Stock"}</div>
                         <div className="font-mono font-bold text-sm text-[#6EE7B7]">{stats?.totalUnits ?? 0}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[#A1AEBB]">Valuation</div>
+                        <div className="text-[10px] text-[#A1AEBB]">{isKn ? "ಮೌಲ್ಯ" : "Value"}</div>
                         <div className="font-mono font-bold text-xs text-[#F8FAFC]">{formatMoney(stats?.costValue ?? 0)}</div>
                       </div>
                     </div>
@@ -1450,7 +1406,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                         }}
                         className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/[0.05] border border-white/10 text-[#7DD3FC] hover:bg-[#7DD3FC]/10 flex items-center gap-1 active:scale-95"
                       >
-                        <span>View SKUs</span>
+                        <span>{isKn ? "ವಸ್ತುಗಳನ್ನು ನೋಡಿ" : "View Items"}</span>
                       </button>
                       <button
                         type="button"
@@ -1458,7 +1414,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({ initialTab = "CATALO
                         className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/[0.05] border border-white/10 text-[#F8FAFC] hover:bg-white/10 flex items-center gap-1 active:scale-95"
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit</span>
+                        <span>{isKn ? "ತಿದ್ದುಪಡಿ" : "Edit"}</span>
                       </button>
                       <button
                         type="button"
