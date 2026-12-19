@@ -50,6 +50,8 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
   onOpenCameraScanner,
   onAddToCart,
 }) => {
+  const isKn = language === "kn";
+
   return (
     <div
       className={`lg:col-span-6 flex flex-col min-h-0 ${
@@ -71,7 +73,11 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
                   onBarcodeScanSubmit(searchQuery);
                 }
               }}
-              placeholder="Scan barcode or search product / SKU (Enter to add)..."
+              placeholder={
+                isKn
+                  ? "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಅಥವಾ ವಸ್ತು ಹುಡುಕಿ (Enter ಒತ್ತಿ)..."
+                  : "Scan barcode or search product / SKU (Enter to add)..."
+              }
               className="w-full pl-10 pr-9 py-2 text-xs rounded-xl bg-[#080B10]/75 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/60 focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
             />
             {searchQuery && (
@@ -90,10 +96,14 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
             type="button"
             onClick={onOpenCameraScanner}
             className="liquid-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
-            title="Scan barcodes and QR codes with your phone or laptop camera"
+            title={
+              isKn
+                ? "ಕ್ಯಾಮೆರಾ ಮೂಲಕ ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ"
+                : "Scan barcodes and QR codes with your camera"
+            }
           >
             <Camera className="w-4 h-4 text-[#5EEAD4]" />
-            <span className="hidden sm:inline">Scan</span>
+            <span className="hidden sm:inline">{isKn ? "ಸ್ಕ್ಯಾನ್" : "Scan"}</span>
           </button>
         </div>
 
@@ -101,7 +111,9 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
           <div className="max-h-52 overflow-y-auto divide-y divide-white/[0.06] border border-[#5EEAD4]/30 rounded-2xl bg-[#111722]/95 backdrop-blur-2xl shadow-[0_18px_45px_rgba(0,0,0,0.85)]">
             {filteredProducts.length === 0 ? (
               <div className="p-3.5 text-center text-xs text-[#A1AEBB]">
-                No matching products found for "{searchQuery}"
+                {isKn
+                  ? `"${searchQuery}" ಗೆ ಯಾವುದೇ ವಸ್ತು ಸಿಗಲಿಲ್ಲ`
+                  : `No matching products found for "${searchQuery}"`}
               </div>
             ) : (
               filteredProducts.map((p) => (
@@ -132,7 +144,7 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
                           : "text-[#A1AEBB]"
                       }`}
                     >
-                      {language === "kn" ? "ದಾಸ್ತಾನು:" : "Stock:"} {p.current_stock}{" "}
+                      {isKn ? "ದಾಸ್ತಾನು:" : "Stock:"} {p.current_stock}{" "}
                       <KannadaText text={p.unit} />
                     </div>
                   </div>
@@ -146,9 +158,15 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
           <div className="flex items-center gap-4 text-[11px] font-semibold">
             {(
               [
-                { key: "ALL", label: `All (${products.length})` },
-                { key: "IN_STOCK", label: `In Stock (${inStockCount})` },
-                { key: "LOW_STOCK", label: `Low / Out (${lowStockCount})` },
+                { key: "ALL", label: `${isKn ? "ಎಲ್ಲಾ" : "All"} (${products.length})` },
+                {
+                  key: "IN_STOCK",
+                  label: `${isKn ? "ದಾಸ್ತಾನಿನಲ್ಲಿ" : "In Stock"} (${inStockCount})`,
+                },
+                {
+                  key: "LOW_STOCK",
+                  label: `${isKn ? "ಕಡಿಮೆ / ಖಾಲಿ" : "Low / Out"} (${lowStockCount})`,
+                },
               ] as const
             ).map((tab) => (
               <button
@@ -168,14 +186,18 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
               </button>
             ))}
           </div>
-          <span className="text-[10px] text-[#A1AEBB] hidden sm:inline">Tap item to bill</span>
+          <span className="text-[10px] text-[#A1AEBB] hidden sm:inline">
+            {isKn ? "ಬಿಲ್‌ಗೆ ಸೇರಿಸಲು ಒತ್ತಿ" : "Tap item to bill"}
+          </span>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto bg-[#080B10]/25">
         {catalogProducts.length === 0 ? (
           <div className="h-full flex items-center justify-center p-8 text-xs text-[#A1AEBB]">
-            No products match this stock filter.
+            {isKn
+              ? "ಈ ಫಿಲ್ಟರ್‌ಗೆ ಯಾವುದೇ ವಸ್ತುಗಳಿಲ್ಲ."
+              : "No products match this stock filter."}
           </div>
         ) : (
           <div className="grid grid-cols-2 xl:grid-cols-2 border-b border-white/[0.06]">
@@ -235,7 +257,11 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
                           : "text-[#A1AEBB]"
                       }`}
                     >
-                      {isOutOfStock ? "Out of stock" : `${p.current_stock} avail`}
+                      {isOutOfStock
+                        ? isKn
+                          ? "ದಾಸ್ತಾನು ಖಾಲಿ"
+                          : "Out of stock"
+                        : `${p.current_stock} ${isKn ? "ಲಭ್ಯ" : "avail"}`}
                     </span>
                   </div>
                 </button>
@@ -253,10 +279,12 @@ export const PosCatalogPanel: React.FC<PosCatalogPanelProps> = ({
               <span className="w-6 h-6 rounded-full bg-[#080B10] text-[#6EE7B7] flex items-center justify-center text-xs font-black">
                 {cart.length}
               </span>
-              <span className="text-xs">Total: ₹{grandTotal.toFixed(2)}</span>
+              <span className="text-xs">
+                {isKn ? "ಒಟ್ಟು:" : "Total:"} ₹{grandTotal.toFixed(2)}
+              </span>
             </div>
             <span className="text-xs flex items-center gap-1 font-extrabold">
-              Review &amp; Pay →
+              {isKn ? "ಬಿಲ್ ಪರಿಶೀಲಿಸಿ →" : "Review & Pay →"}
             </span>
           </div>
         )}

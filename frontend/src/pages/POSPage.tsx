@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   Search, Barcode, Plus, Minus, Trash2, CheckCircle,
   CreditCard, QrCode, User, Phone, AlertCircle,
-  Layers, X, Edit2, Sparkles, ShoppingCart, Tag, Award
+  Layers, X, Edit2, Sparkles, ShoppingCart, Tag, Award,
+  PauseCircle, PlayCircle, SlidersHorizontal, ChevronDown, ChevronUp, Banknote
 } from "lucide-react";
 import { api } from "../services/api";
 import {
@@ -24,7 +25,7 @@ import { DayEndReportModal } from "../components/DayEndReportModal";
 import { CameraBarcodeScannerModal } from "../components/common/CameraBarcodeScannerModal";
 import { KannadaText } from "../components/common/KannadaText";
 import { getErrorMessage } from "../utils/errors";
-import { CartItem, CatalogFilter } from "../features/pos/posTypes";
+import { CartItem, CatalogFilter, HeldBill } from "../features/pos/posTypes";
 import { PosCatalogPanel } from "../features/pos/PosCatalogPanel";
 import { PosReceiptModal } from "../features/pos/PosReceiptModal";
 import { PosCashDrawerModal } from "../features/pos/PosCashDrawerModal";
@@ -84,7 +85,32 @@ export const POSPage: React.FC = () => {
   const [redeemLoyaltyEnabled, setRedeemLoyaltyEnabled] = useState(false);
   const [redeemLoyaltyInput, setRedeemLoyaltyInput] = useState("");
 
+  // Simple Counter Ergonomics: Held Bills, Cash Tender, Collapsible Options, Customer Picker
+  const HELD_BILLS_KEY = "smartstock_pos_held_bills_v1";
+  const [heldBills, setHeldBills] = useState<HeldBill[]>(() => {
+    try {
+      const raw = localStorage.getItem(HELD_BILLS_KEY);
+      return raw ? (JSON.parse(raw) as HeldBill[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showHeldMenu, setShowHeldMenu] = useState(false);
+  const [cashReceivedInput, setCashReceivedInput] = useState("");
+  const [showExtraOptions, setShowExtraOptions] = useState(false);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+
+  const isKn = language === "kn";
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const checkoutRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HELD_BILLS_KEY, JSON.stringify(heldBills));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [heldBills]);
 
   // Active Owner UPI VPA (defaults to Owner's real mobile number handle)
   const activeOwnerUpi =
@@ -218,11 +244,17 @@ export const POSPage: React.FC = () => {
         setErrorMessage(t("loadBusinessSettingsForBilling"));
       });
 
-    // Global keyboard shortcut: F2 focuses search input
+    // Global keyboard shortcuts: F2 focuses search, F9 / Ctrl+Enter completes sale
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "F2") {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (e.key === "F9" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) {
+        e.preventDefault();
+        checkoutRef.current();
+      } else if (e.key === "Escape") {
+        setShowHeldMenu(false);
+        setCustomerPickerOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -361,8 +393,29 @@ export const POSPage: React.FC = () => {
       setPromoError(null);
       setRedeemLoyaltyEnabled(false);
       setRedeemLoyaltyInput("");
+      setCashReceivedInput("");
+      setShowExtraOptions(false);
     }
   }, [cart.length]);
+
+  const customerSuggestions = React.useMemo(() => {
+    if (customersList.length === 0) return [];
+    const nameQ = customerName.trim().toLowerCase();
+    const phoneQ = customerPhone.trim();
+    if (!nameQ && !phoneQ) {
+      // When Khata is selected and fields are empty, show top 5 customers with Khata balance first
+      return [...customersList]
+        .sort((a, b) => (b.outstanding_balance || 0) - (a.outstanding_balance || 0))
+        .slice(0, 5);
+    }
+    return customersList
+      .filter((c) => {
+        const nMatch = nameQ ? c.name.toLowerCase().includes(nameQ) : false;
+        const pMatch = phoneQ ? (c.phone || "").includes(phoneQ) : false;
+        return nMatch || pMatch;
+      })
+      .slice(0, 5);
+  }, [customersList, customerName, customerPhone]);
 
   const matchedCustomer = React.useMemo(() => {
     const phoneTrim = customerPhone.trim();
@@ -410,6 +463,93 @@ export const POSPage: React.FC = () => {
   const grandTotal = Math.max(0, netAfterLineDiscounts - effectiveOverallDiscount + totalTax);
   const parsedPaidNow = Math.max(0, Math.min(grandTotal, parseFloat(paidNowAmount) || 0));
   const creditDue = Math.max(0, grandTotal - parsedPaidNow);
+
+  // Cash tender & change calculator
+  const parsedCashReceived = parseFloat(cashReceivedInput) || 0;
+  const cashChangeDue = Math.round((parsedCashReceived - grandTotal) * 100) / 100;
+  const cashQuickNotes = React.useMemo(() => {
+    if (grandTotal <= 0) return [];
+    const standard = [50, 100, 200, 500, 1000, 2000];
+    const above = standard.filter((n) => n > grandTotal).slice(0, 3);
+    if (above.length < 3) {
+      const next500 = Math.ceil(grandTotal / 500) * 500;
+      if (next500 > grandTotal && !above.includes(next500)) above.push(next500);
+      const next1000 = Math.ceil((grandTotal + 1) / 1000) * 1000;
+      if (next1000 > grandTotal && !above.includes(next1000)) above.push(next1000);
+    }
+    return above.slice(0, 3);
+  }, [grandTotal]);
+
+  const resetCurrentBill = () => {
+    setCart([]);
+    setQuantityDrafts({});
+    setValueModeId(null);
+    setCustomerName("");
+    setCustomerPhone("");
+    setOverallDiscount(0);
+    setPromoInput("");
+    setAppliedPromo(null);
+    setPromoError(null);
+    setRedeemLoyaltyEnabled(false);
+    setRedeemLoyaltyInput("");
+    setPaidNowAmount("0");
+    setCashReceivedInput("");
+    setNotes("");
+    setShowExtraOptions(false);
+  };
+
+  const handleHoldCurrentBill = () => {
+    if (cart.length === 0) return;
+    const snapshot: HeldBill = {
+      id: `hold-${Date.now()}`,
+      heldAt: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
+      cart,
+      customerName,
+      customerPhone,
+      paymentMethod,
+      overallDiscount,
+      notes,
+    };
+    setHeldBills((prev) => [snapshot, ...prev].slice(0, 6));
+    resetCurrentBill();
+    setScannedToast(isKn ? "ಬಿಲ್ ತಡೆಹಿಡಿಯಲಾಗಿದೆ" : "Bill parked — ready for next customer");
+    setTimeout(() => setScannedToast(null), 2500);
+  };
+
+  const handleResumeHeldBill = (billId: string) => {
+    const target = heldBills.find((b) => b.id === billId);
+    if (!target) return;
+    const remaining = heldBills.filter((b) => b.id !== billId);
+    // If there is an active cart, park it automatically so nothing is lost
+    if (cart.length > 0) {
+      remaining.unshift({
+        id: `hold-${Date.now()}`,
+        heldAt: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
+        cart,
+        customerName,
+        customerPhone,
+        paymentMethod,
+        overallDiscount,
+        notes,
+      });
+    }
+    setHeldBills(remaining.slice(0, 6));
+    setCart(target.cart);
+    setCustomerName(target.customerName);
+    setCustomerPhone(target.customerPhone);
+    setPaymentMethod(target.paymentMethod);
+    setOverallDiscount(target.overallDiscount);
+    setNotes(target.notes);
+    setCashReceivedInput("");
+    setPaidNowAmount("0");
+    setShowHeldMenu(false);
+    setScannedToast(isKn ? "ತಡೆಹಿಡಿದ ಬಿಲ್ ಮರುಸ್ಥಾಪಿಸಲಾಗಿದೆ" : "Held bill restored");
+    setTimeout(() => setScannedToast(null), 2200);
+  };
+
+  const handleDiscardHeldBill = (billId: string) => {
+    setHeldBills((prev) => prev.filter((b) => b.id !== billId));
+  };
 
   const handleApplyPromo = async (codeOverride?: string) => {
     const raw = (codeOverride ?? promoInput).trim().toUpperCase();
@@ -482,18 +622,7 @@ export const POSPage: React.FC = () => {
 
     const queueOfflineBill = async () => {
       await enqueueAction("CREATE_INVOICE", invoiceData);
-      setCart([]);
-      setQuantityDrafts({});
-      setCustomerName("");
-      setCustomerPhone("");
-      setOverallDiscount(0);
-      setPromoInput("");
-      setAppliedPromo(null);
-      setPromoError(null);
-      setRedeemLoyaltyEnabled(false);
-      setRedeemLoyaltyInput("");
-      setPaidNowAmount("0");
-      setNotes("");
+      resetCurrentBill();
       setScannedToast("Offline mode: invoice queued for automatic cloud sync.");
       setTimeout(() => setScannedToast(null), 4000);
     };
@@ -514,18 +643,7 @@ export const POSPage: React.FC = () => {
       } else if (result.payment_method === "CASH" || result.payment_method === "UPI") {
         announcePayment(result.total_amount, result.payment_method);
       }
-      setCart([]);
-      setQuantityDrafts({});
-      setCustomerName("");
-      setCustomerPhone("");
-      setOverallDiscount(0);
-      setPromoInput("");
-      setAppliedPromo(null);
-      setPromoError(null);
-      setRedeemLoyaltyEnabled(false);
-      setRedeemLoyaltyInput("");
-      setPaidNowAmount("0");
-      setNotes("");
+      resetCurrentBill();
       loadProducts(); // refresh on-hand stock
       loadCashShift(); // refresh cash register live balance
       loadCustomersAndPromos(); // refresh loyalty balances & promo usage counts
@@ -543,6 +661,21 @@ export const POSPage: React.FC = () => {
       setErrorMessage(getErrorMessage(err, "Checkout failed. Please verify stock availability."));
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Keep latest checkout handler wired to F9 / Ctrl+Enter shortcut
+  checkoutRef.current = () => {
+    if (
+      cart.length > 0 &&
+      !isSubmitting &&
+      businessLoaded &&
+      !completedInvoice &&
+      !showDrawerModal &&
+      !showOwnerUpiModal &&
+      !showCameraScanner
+    ) {
+      handleCheckout();
     }
   };
 
@@ -581,12 +714,12 @@ export const POSPage: React.FC = () => {
                 <span className="text-xs font-semibold text-[#6EE7B7] tracking-wider uppercase">
                   {t("navPOS")}
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[#A1AEBB]">
-                  F2 Search
+                <span className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[#A1AEBB]">
+                  F2 {isKn ? "ಹುಡುಕಿ" : "Search"} · F9 {isKn ? "ಪಾವತಿ" : "Pay"}
                 </span>
               </div>
               <div className="text-[11px] text-[#A1AEBB] truncate max-w-[260px] sm:max-w-md">
-                {business?.name || "Retail Billing Terminal"} • Barcode & GST Checkout
+                {business?.name || (isKn ? "ಬಿಲ್ಲಿಂಗ್ ಕೌಂಟರ್" : "Retail Billing Counter")}
               </div>
             </div>
           </div>
@@ -628,7 +761,10 @@ export const POSPage: React.FC = () => {
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Cash Drawer: {currentShift ? "OPEN" : "CLOSED"}</span>
+              <span>
+                {isKn ? "ಕ್ಯಾಶ್ ಡ್ರಾಯರ್:" : "Cash Drawer:"}{" "}
+                {currentShift ? (isKn ? "ತೆರೆದಿದೆ" : "OPEN") : isKn ? "ಮುಚ್ಚಿದೆ" : "CLOSED"}
+              </span>
               {currentShift && (
                 <span className="text-[11px] font-mono text-[#F8FAFC]/85 pl-1.5 border-l border-white/[0.14] tabular-nums">
                   ₹{currentShift.expected_cash.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
@@ -698,15 +834,15 @@ export const POSPage: React.FC = () => {
 
           {/* RIGHT PANE: Executive Order Cart & Settlement */}
           <div className={`lg:col-span-6 flex flex-col min-h-0 bg-[#080B10]/25 ${mobilePosTab === "cart" ? "flex" : "hidden lg:flex"}`}>
-            {/* Cart Header + Integrated Roll Width Control */}
-            <div className="px-5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+            {/* Clean Cart Header + 1-Click Hold / Resume */}
+            <div className="px-5 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 relative">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => setMobilePosTab("catalog")}
                   className="lg:hidden text-xs text-[#5EEAD4] font-bold hover:underline flex items-center gap-1 shrink-0 mr-1"
                 >
-                  ← Catalogue
+                  ← {isKn ? "ಪಟ್ಟಿ" : "Items"}
                 </button>
                 <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#A1AEBB] shrink-0">
                   {t("cart")}
@@ -714,52 +850,108 @@ export const POSPage: React.FC = () => {
                 <span className="text-white/20">•</span>
                 <span className="text-xs font-semibold text-[#F8FAFC] tabular-nums truncate">
                   {cart.length === 0
-                    ? "Empty bill"
+                    ? isKn
+                      ? "ಖಾಲಿ ಬಿಲ್"
+                      : "Empty bill"
+                    : isKn
+                    ? `${cart.length} ವಸ್ತು (${formatCartQty(cart.reduce((s, i) => s + i.quantity, 0))})`
                     : `${cart.length} ${cart.length === 1 ? "item" : "items"} (${formatCartQty(
                         cart.reduce((s, i) => s + i.quantity, 0)
                       )} qty)`}
                 </span>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0">
-                {/* Thermal Receipt Roll Size */}
-                <div
-                  className="inline-flex items-center gap-1.5"
-                  aria-label={t("receiptWidth")}
-                  title={t("receiptWidth")}
-                >
-                  <span className="text-[10px] text-[#A1AEBB] hidden sm:inline">Roll:</span>
-                  <div className="inline-flex p-0.5 rounded-lg bg-[#080B10]/70 border border-white/[0.1] gap-0.5">
-                    {([58, 80] as const).map((width) => (
-                      <button
-                        key={width}
-                        type="button"
-                        onClick={() => setReceiptWidth(width)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
-                          receiptWidth === width
-                            ? "bg-white/[0.14] text-[#F8FAFC]"
-                            : "text-[#A1AEBB] hover:text-[#F8FAFC]"
-                        }`}
-                      >
-                        {width === 58 ? t("roll58") : t("roll80")}
-                      </button>
-                    ))}
+              <div className="flex items-center gap-2 shrink-0">
+                {/* Held Bills Pill + Popover */}
+                {heldBills.length > 0 && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowHeldMenu((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#FBBF24]/15 text-[#FBBF24] border border-[#FBBF24]/35 hover:bg-[#FBBF24]/25 transition-colors"
+                    >
+                      <PlayCircle className="w-3 h-3" />
+                      <span>
+                        {isKn ? "ತಡೆಹಿಡಿದ ಬಿಲ್" : "Held"} ({heldBills.length})
+                      </span>
+                    </button>
+
+                    {showHeldMenu && (
+                      <div className="absolute right-0 mt-1.5 w-72 rounded-2xl bg-[#111722] border border-white/[0.14] shadow-[0_18px_45px_rgba(0,0,0,0.85)] z-30 overflow-hidden">
+                        <div className="px-3.5 py-2 border-b border-white/[0.08] flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-[#F8FAFC]">
+                            {isKn ? "ತಡೆಹಿಡಿದ ಬಿಲ್‌ಗಳು" : "Held Bills"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowHeldMenu(false)}
+                            className="text-[#A1AEBB] hover:text-[#F8FAFC]"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="divide-y divide-white/[0.06] max-h-60 overflow-y-auto">
+                          {heldBills.map((hb) => {
+                            const hbTotal = hb.cart.reduce(
+                              (sum, item) => sum + Math.max(0, item.quantity * item.unit_price - item.discount_amount),
+                              0
+                            );
+                            return (
+                              <div key={hb.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-white/[0.03]">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-[#F8FAFC] truncate">
+                                    {hb.customerName || (isKn ? "ವಾಕ್-ಇನ್ ಗ್ರಾಹಕ" : "Walk-in Customer")}
+                                  </div>
+                                  <div className="text-[10px] text-[#A1AEBB] tabular-nums">
+                                    {hb.cart.length} {isKn ? "ವಸ್ತು" : "items"} · ₹{hbTotal.toFixed(0)} · {hb.heldAt}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResumeHeldBill(hb.id)}
+                                    className="px-2 py-1 rounded-md text-[10px] font-bold bg-[#5EEAD4]/18 text-[#6EE7B7] border border-[#5EEAD4]/35 hover:bg-[#5EEAD4]/28 transition-colors"
+                                  >
+                                    {isKn ? "ಮರುಸ್ಥಾಪಿಸಿ" : "Resume"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDiscardHeldBill(hb.id)}
+                                    className="p-1 text-[#A1AEBB] hover:text-[#FB7185] transition-colors"
+                                    aria-label="Discard held bill"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
 
                 {cart.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCart([]);
-                      setQuantityDrafts({});
-                      setValueModeId(null);
-                    }}
-                    className="text-[11px] font-medium text-[#A1AEBB] hover:text-[#FB7185] flex items-center gap-1 pl-2.5 border-l border-white/[0.1] transition-colors"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Clear</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleHoldCurrentBill}
+                      className="text-[11px] font-semibold text-[#A1AEBB] hover:text-[#FBBF24] flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/[0.05] transition-colors"
+                      title={isKn ? "ಈ ಬಿಲ್ ತಡೆಹಿಡಿದು ಮುಂದಿನ ಗ್ರಾಹಕರಿಗೆ ಬಿಲ್ ಮಾಡಿ" : "Park this bill and serve next customer"}
+                    >
+                      <PauseCircle className="w-3.5 h-3.5" />
+                      <span>{isKn ? "ತಡೆಹಿಡಿ" : "Hold"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetCurrentBill}
+                      className="text-[11px] font-medium text-[#A1AEBB] hover:text-[#FB7185] flex items-center gap-1 pl-2 border-l border-white/[0.1] transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{isKn ? "ತೆರವು" : "Clear"}</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -772,7 +964,9 @@ export const POSPage: React.FC = () => {
                     <Barcode className="w-4 h-4" />
                   </div>
                   <div className="space-y-1">
-                    <div className="text-xs font-semibold text-[#F8FAFC]/90">Ready for Next Sale</div>
+                    <div className="text-xs font-semibold text-[#F8FAFC]/90">
+                      {isKn ? "ಮುಂದಿನ ಬಿಲ್‌ಗೆ ಸಿದ್ಧ" : "Ready for Next Sale"}
+                    </div>
                     <div className="text-[11px] text-[#A1AEBB]/75 max-w-[260px] leading-relaxed">
                       {t("cartEmpty")}
                     </div>
@@ -990,33 +1184,93 @@ export const POSPage: React.FC = () => {
               )}
             </div>
 
-            {/* Cardless Settlement Footer (Always Pinned Bottom CTA + Totals) */}
+            {/* Clean Settlement Footer (Always Pinned Bottom CTA + Totals) */}
             <div className="border-t border-white/[0.08] bg-[#080B10]/35 shrink-0">
-              {/* Flush Hairline Customer Strip (No Box Inputs) */}
-              <div className="grid grid-cols-2 divide-x divide-white/[0.08] border-b border-white/[0.08]">
-                <div className="relative flex items-center px-5 focus-within:bg-[#5EEAD4]/[0.04] transition-colors">
-                  <User className="w-3.5 h-3.5 text-[#A1AEBB]/65 shrink-0 mr-2.5" />
-                  <input
-                    type="text"
-                    placeholder="Customer Name"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full py-2.5 text-xs bg-transparent text-[#F8FAFC] placeholder-[#A1AEBB]/55 focus:outline-none"
-                  />
-                </div>
-                <div className="relative flex items-center px-5 focus-within:bg-[#5EEAD4]/[0.04] transition-colors">
-                  <Phone className="w-3.5 h-3.5 text-[#A1AEBB]/65 shrink-0 mr-2.5" />
-                  <input
-                    type="text"
-                    placeholder="Mobile Number"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full py-2.5 text-xs bg-transparent text-[#F8FAFC] placeholder-[#A1AEBB]/55 focus:outline-none tabular-nums"
-                  />
+              {/* Customer Strip with Instant Autocomplete Picker */}
+              <div className="relative">
+                {customerPickerOpen && customerSuggestions.length > 0 && (
+                  <div className="absolute bottom-full left-3 right-3 mb-1 rounded-xl bg-[#111722] border border-[#5EEAD4]/35 shadow-[0_-14px_35px_rgba(0,0,0,0.85)] z-30 overflow-hidden">
+                    <div className="px-3 py-1.5 border-b border-white/[0.08] flex items-center justify-between text-[10px] text-[#A1AEBB]">
+                      <span>{isKn ? "ಗ್ರಾಹಕರನ್ನು ಆಯ್ಕೆಮಾಡಿ" : "Select Customer"}</span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setCustomerPickerOpen(false)}
+                        className="hover:text-[#F8FAFC]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
+                      {customerSuggestions.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setCustomerName(c.name);
+                            setCustomerPhone(c.phone || "");
+                            setCustomerPickerOpen(false);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-[#5EEAD4]/[0.08] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#F8FAFC] truncate">{c.name}</div>
+                            <div className="text-[10px] text-[#A1AEBB] tabular-nums">{c.phone || "—"}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {(c.outstanding_balance || 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#FBBF24]/15 text-[#FBBF24] text-[10px] font-bold tabular-nums">
+                                {isKn ? "ಬಾಕಿ" : "Due"} ₹{c.outstanding_balance.toFixed(0)}
+                              </span>
+                            )}
+                            {(c.loyalty_points ?? 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#A78BFA]/15 text-[#C4B5FD] text-[10px] font-semibold tabular-nums">
+                                {(c.loyalty_points ?? 0).toFixed(0)} pts
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 divide-x divide-white/[0.08] border-b border-white/[0.08]">
+                  <div className="relative flex items-center px-5 focus-within:bg-[#5EEAD4]/[0.04] transition-colors">
+                    <User className="w-3.5 h-3.5 text-[#A1AEBB]/65 shrink-0 mr-2.5" />
+                    <input
+                      type="text"
+                      placeholder={isKn ? "ಗ್ರಾಹಕರ ಹೆಸರು" : "Customer Name"}
+                      value={customerName}
+                      onFocus={() => setCustomerPickerOpen(true)}
+                      onBlur={() => setTimeout(() => setCustomerPickerOpen(false), 150)}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        setCustomerPickerOpen(true);
+                      }}
+                      className="w-full py-2.5 text-xs bg-transparent text-[#F8FAFC] placeholder-[#A1AEBB]/55 focus:outline-none"
+                    />
+                  </div>
+                  <div className="relative flex items-center px-5 focus-within:bg-[#5EEAD4]/[0.04] transition-colors">
+                    <Phone className="w-3.5 h-3.5 text-[#A1AEBB]/65 shrink-0 mr-2.5" />
+                    <input
+                      type="text"
+                      placeholder={isKn ? "ಮೊಬೈಲ್ ಸಂಖ್ಯೆ" : "Mobile Number"}
+                      value={customerPhone}
+                      onFocus={() => setCustomerPickerOpen(true)}
+                      onBlur={() => setTimeout(() => setCustomerPickerOpen(false), 150)}
+                      onChange={(e) => {
+                        setCustomerPhone(e.target.value);
+                        setCustomerPickerOpen(true);
+                      }}
+                      className="w-full py-2.5 text-xs bg-transparent text-[#F8FAFC] placeholder-[#A1AEBB]/55 focus:outline-none tabular-nums"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Architectural Payment Mode Selector */}
+              {/* Payment Mode Selector */}
               <div className="px-5 py-2 border-b border-white/[0.08]">
                 <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08]">
                   {(["CASH", "UPI", "CARD", "CREDIT"] as PaymentMethod[]).map((mode) => {
@@ -1029,6 +1283,7 @@ export const POSPage: React.FC = () => {
                         onClick={() => {
                           setPaymentMethod(mode);
                           if (mode !== "CREDIT") setPaidNowAmount("0");
+                          if (mode !== "CASH") setCashReceivedInput("");
                         }}
                         className={`py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1 ${
                           isActive
@@ -1040,7 +1295,7 @@ export const POSPage: React.FC = () => {
                       >
                         {mode === "CARD" && <CreditCard className="w-3 h-3 opacity-80 hidden sm:inline" />}
                         <span>
-                          {language === "kn"
+                          {isKn
                             ? tData(mode)
                             : mode === "UPI"
                             ? "UPI QR"
@@ -1053,6 +1308,63 @@ export const POSPage: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              {/* Contextual Strip 0: Cash Tender & Change Calculator */}
+              {paymentMethod === "CASH" && grandTotal > 0 && (
+                <div className="px-5 py-2 border-b border-white/[0.08] bg-[#6EE7B7]/[0.03] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Banknote className="w-3.5 h-3.5 text-[#6EE7B7] shrink-0" />
+                    <div className="relative w-24">
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#A1AEBB]">₹</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={cashReceivedInput}
+                        onChange={(e) => setCashReceivedInput(e.target.value)}
+                        placeholder={isKn ? "ನಗದು" : "Cash given"}
+                        aria-label={isKn ? "ಕೊಟ್ಟ ನಗದು" : "Cash received"}
+                        className="w-full pl-5 pr-2 py-1 text-[11px] font-bold rounded-lg bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4] tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCashReceivedInput(grandTotal.toFixed(0))}
+                      className="px-2 py-1 text-[10px] font-semibold rounded-md bg-white/[0.05] border border-white/[0.12] text-[#A1AEBB] hover:text-[#F8FAFC] transition-colors"
+                    >
+                      {isKn ? "ಸರಿಯಾಗಿ" : "Exact"}
+                    </button>
+                    {cashQuickNotes.map((note) => (
+                      <button
+                        key={note}
+                        type="button"
+                        onClick={() => setCashReceivedInput(String(note))}
+                        className={`px-2 py-1 text-[10px] font-semibold rounded-md border tabular-nums transition-colors ${
+                          parsedCashReceived === note
+                            ? "bg-[#5EEAD4]/18 text-[#6EE7B7] border-[#5EEAD4]/40"
+                            : "bg-white/[0.04] border-white/[0.12] text-[#A1AEBB] hover:text-[#F8FAFC]"
+                        }`}
+                      >
+                        ₹{note}
+                      </button>
+                    ))}
+                  </div>
+
+                  {parsedCashReceived > 0 && (
+                    <span
+                      className={`text-xs font-extrabold tabular-nums px-2.5 py-0.5 rounded-lg border ${
+                        cashChangeDue >= 0
+                          ? "bg-[#6EE7B7]/14 text-[#6EE7B7] border-[#6EE7B7]/35"
+                          : "bg-[#FBBF24]/14 text-[#FBBF24] border-[#FBBF24]/35"
+                      }`}
+                    >
+                      {cashChangeDue >= 0
+                        ? `${isKn ? "ವಾಪಸ್" : "Return"} ₹${cashChangeDue.toFixed(cashChangeDue % 1 === 0 ? 0 : 2)}`
+                        : `${isKn ? "ಕಡಿಮೆ" : "Short"} ₹${Math.abs(cashChangeDue).toFixed(2)}`}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Contextual Strip 1: Owner UPI Fast-Pay QR (Horizontal Cardless Band) */}
               {paymentMethod === "UPI" && grandTotal > 0 && (
@@ -1192,115 +1504,204 @@ export const POSPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Promo Code & Customer Loyalty Strip */}
+              {/* Collapsible Discount, Promo, Loyalty & Receipt Roll Drawer */}
               {cart.length > 0 && (
-                <div className="px-5 py-2 border-b border-white/[0.08] space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <Tag className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-                    <input
-                      type="text"
-                      placeholder="Promo code (optional)"
-                      value={promoInput}
-                      disabled={Boolean(appliedPromo)}
-                      onChange={(e) => {
-                        setPromoInput(e.target.value.toUpperCase());
-                        if (promoError) setPromoError(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !appliedPromo) {
-                          e.preventDefault();
-                          handleApplyPromo();
-                        }
-                      }}
-                      className="flex-1 min-w-0 px-2.5 py-1 text-[11px] font-mono rounded-lg bg-[#080B10]/70 border border-white/[0.12] text-[#F8FAFC] placeholder-[#A1AEBB]/55 focus:outline-none focus:border-[#A78BFA] disabled:opacity-65"
-                    />
-                    {appliedPromo ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAppliedPromo(null);
-                          setPromoInput("");
-                          setPromoError(null);
-                        }}
-                        className="px-2.5 py-1 text-[10.5px] font-bold rounded-lg bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/35 hover:bg-[#FB7185]/25 transition-colors shrink-0"
-                      >
-                        Remove (-₹{promoDiscount.toFixed(0)})
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={applyingPromo || !promoInput.trim()}
-                        onClick={() => handleApplyPromo()}
-                        className="px-2.5 py-1 text-[10.5px] font-bold rounded-lg bg-[#A78BFA]/18 text-[#C4B5FD] border border-[#A78BFA]/35 hover:bg-[#A78BFA]/28 disabled:opacity-45 transition-colors shrink-0"
-                      >
-                        {applyingPromo ? "..." : "Apply"}
-                      </button>
-                    )}
-                  </div>
-
-                  {!appliedPromo && availablePromos.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {availablePromos.slice(0, 3).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleApplyPromo(p.code)}
-                          className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.1] text-[10px] font-mono text-[#A1AEBB] hover:text-[#6EE7B7] hover:border-[#5EEAD4]/40 transition-colors"
-                        >
-                          {p.code} (
-                          {p.discount_type === "PERCENT"
-                            ? `${p.discount_value}%`
-                            : `₹${p.discount_value}`}
-                          )
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {promoError && (
-                    <div className="text-[10.5px] text-[#FB7185]">{promoError}</div>
-                  )}
-
-                  {matchedCustomer && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06] text-[11px]">
-                      <span className="inline-flex items-center gap-1 text-[#A78BFA] font-semibold tabular-nums">
-                        <Award className="w-3 h-3" />
-                        <span>{matchedCustomer.name}:</span>
-                        <span>{availableLoyaltyPoints.toFixed(2)} pts</span>
+                <div className="border-b border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setShowExtraOptions((v) => !v)}
+                    className="w-full px-5 py-2 flex items-center justify-between gap-2 text-[11px] text-[#A1AEBB] hover:text-[#F8FAFC] hover:bg-white/[0.02] transition-colors"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                      <span className="font-medium truncate">
+                        {isKn ? "ರಿಯಾಯಿತಿ / ಪ್ರೋಮೋ / ಆಯ್ಕೆಗಳು" : "Discount, Promo & Options"}
                       </span>
-                      {maxRedeemablePoints > 0 && (
+                      {effectiveOverallDiscount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#FB7185]/15 text-[#FB7185] text-[10px] font-bold tabular-nums">
+                          -₹{effectiveOverallDiscount.toFixed(0)}
+                        </span>
+                      )}
+                      {matchedCustomer && availableLoyaltyPoints > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#A78BFA]/15 text-[#C4B5FD] text-[10px] font-semibold tabular-nums">
+                          {availableLoyaltyPoints.toFixed(0)} pts
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0 text-[10px] text-[#A1AEBB]/80">
+                      <span className="font-mono">{receiptWidth}mm</span>
+                      {showExtraOptions ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  {showExtraOptions && (
+                    <div className="px-5 pb-3 pt-1.5 space-y-2.5 bg-[#080B10]/45 border-t border-white/[0.06]">
+                      {/* Manual Discount & Thermal Roll */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
-                          <label className="inline-flex items-center gap-1 text-[10.5px] text-[#A1AEBB] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={redeemLoyaltyEnabled}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setRedeemLoyaltyEnabled(checked);
-                                if (checked) {
-                                  setRedeemLoyaltyInput(maxRedeemablePoints.toFixed(2));
-                                } else {
-                                  setRedeemLoyaltyInput("");
-                                }
-                              }}
-                              className="rounded border-white/20 bg-transparent text-[#6EE7B7] focus:ring-0"
-                            />
-                            <span>Redeem</span>
-                          </label>
-                          {redeemLoyaltyEnabled && (
+                          <span className="text-[10.5px] text-[#A1AEBB]">
+                            {isKn ? "ಬಿಲ್ ರಿಯಾಯಿತಿ:" : "Bill Discount:"}
+                          </span>
+                          <div className="relative w-24">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#A1AEBB]">₹</span>
                             <input
                               type="number"
                               min="0"
-                              max={maxRedeemablePoints}
-                              step="0.01"
-                              value={redeemLoyaltyInput}
-                              onChange={(e) => setRedeemLoyaltyInput(e.target.value)}
-                              aria-label="Loyalty points to redeem"
-                              className="w-20 px-2 py-0.5 text-[11px] font-bold rounded-md bg-[#080B10]/85 border border-[#A78BFA]/45 text-[#F8FAFC] tabular-nums focus:outline-none"
+                              step="any"
+                              value={overallDiscount || ""}
+                              onChange={(e) => setOverallDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                              placeholder="0"
+                              className="w-full pl-5 pr-2 py-1 text-[11px] font-bold rounded-lg bg-[#080B10]/85 border border-white/[0.14] text-[#F8FAFC] focus:outline-none focus:border-[#5EEAD4] tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             />
+                          </div>
+                        </div>
+
+                        <div className="inline-flex items-center gap-1.5" aria-label={t("receiptWidth")}>
+                          <span className="text-[10px] text-[#A1AEBB]">{isKn ? "ರಶೀದಿ:" : "Roll:"}</span>
+                          <div className="inline-flex p-0.5 rounded-lg bg-[#080B10]/70 border border-white/[0.1] gap-0.5">
+                            {([58, 80] as const).map((width) => (
+                              <button
+                                key={width}
+                                type="button"
+                                onClick={() => setReceiptWidth(width)}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors ${
+                                  receiptWidth === width
+                                    ? "bg-white/[0.14] text-[#F8FAFC]"
+                                    : "text-[#A1AEBB] hover:text-[#F8FAFC]"
+                                }`}
+                              >
+                                {width === 58 ? t("roll58") : t("roll80")}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Promo Code */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <Tag className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                          <input
+                            type="text"
+                            placeholder={isKn ? "ಪ್ರೋಮೋ ಕೋಡ್ (ಐಚ್ಛಿಕ)" : "Promo code (optional)"}
+                            value={promoInput}
+                            disabled={Boolean(appliedPromo)}
+                            onChange={(e) => {
+                              setPromoInput(e.target.value.toUpperCase());
+                              if (promoError) setPromoError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !appliedPromo) {
+                                e.preventDefault();
+                                handleApplyPromo();
+                              }
+                            }}
+                            className="flex-1 min-w-0 px-2.5 py-1 text-[11px] font-mono rounded-lg bg-[#080B10]/70 border border-white/[0.12] text-[#F8FAFC] placeholder-[#A1AEBB]/55 focus:outline-none focus:border-[#A78BFA] disabled:opacity-65"
+                          />
+                          {appliedPromo ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAppliedPromo(null);
+                                setPromoInput("");
+                                setPromoError(null);
+                              }}
+                              className="px-2.5 py-1 text-[10.5px] font-bold rounded-lg bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/35 hover:bg-[#FB7185]/25 transition-colors shrink-0"
+                            >
+                              {isKn ? "ತೆಗೆ" : "Remove"} (-₹{promoDiscount.toFixed(0)})
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={applyingPromo || !promoInput.trim()}
+                              onClick={() => handleApplyPromo()}
+                              className="px-2.5 py-1 text-[10.5px] font-bold rounded-lg bg-[#A78BFA]/18 text-[#C4B5FD] border border-[#A78BFA]/35 hover:bg-[#A78BFA]/28 disabled:opacity-45 transition-colors shrink-0"
+                            >
+                              {applyingPromo ? "..." : isKn ? "ಅನ್ವಯಿಸಿ" : "Apply"}
+                            </button>
+                          )}
+                        </div>
+
+                        {!appliedPromo && availablePromos.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {availablePromos.slice(0, 3).map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => handleApplyPromo(p.code)}
+                                className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.1] text-[10px] font-mono text-[#A1AEBB] hover:text-[#6EE7B7] hover:border-[#5EEAD4]/40 transition-colors"
+                              >
+                                {p.code} (
+                                {p.discount_type === "PERCENT"
+                                  ? `${p.discount_value}%`
+                                  : `₹${p.discount_value}`}
+                                )
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {promoError && (
+                          <div className="text-[10.5px] text-[#FB7185]">{promoError}</div>
+                        )}
+                      </div>
+
+                      {/* Customer Loyalty Points */}
+                      {matchedCustomer && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06] text-[11px]">
+                          <span className="inline-flex items-center gap-1 text-[#A78BFA] font-semibold tabular-nums">
+                            <Award className="w-3 h-3" />
+                            <span>{matchedCustomer.name}:</span>
+                            <span>{availableLoyaltyPoints.toFixed(2)} pts</span>
+                          </span>
+                          {maxRedeemablePoints > 0 && (
+                            <div className="flex items-center gap-1.5">
+                              <label className="inline-flex items-center gap-1 text-[10.5px] text-[#A1AEBB] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={redeemLoyaltyEnabled}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setRedeemLoyaltyEnabled(checked);
+                                    if (checked) {
+                                      setRedeemLoyaltyInput(maxRedeemablePoints.toFixed(2));
+                                    } else {
+                                      setRedeemLoyaltyInput("");
+                                    }
+                                  }}
+                                  className="rounded border-white/20 bg-transparent text-[#6EE7B7] focus:ring-0"
+                                />
+                                <span>{isKn ? "ಬಳಸಿ" : "Redeem"}</span>
+                              </label>
+                              {redeemLoyaltyEnabled && (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={maxRedeemablePoints}
+                                  step="0.01"
+                                  value={redeemLoyaltyInput}
+                                  onChange={(e) => setRedeemLoyaltyInput(e.target.value)}
+                                  aria-label="Loyalty points to redeem"
+                                  className="w-20 px-2 py-0.5 text-[11px] font-bold rounded-md bg-[#080B10]/85 border border-[#A78BFA]/45 text-[#F8FAFC] tabular-nums focus:outline-none"
+                                />
+                              )}
+                            </div>
                           )}
                         </div>
                       )}
+
+                      {/* Optional Bill Note */}
+                      <input
+                        type="text"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder={isKn ? "ಬಿಲ್ ಟಿಪ್ಪಣಿ (ಐಚ್ಛಿಕ)" : "Bill note (optional)"}
+                        className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-[#080B10]/70 border border-white/[0.1] text-[#F8FAFC] placeholder-[#A1AEBB]/50 focus:outline-none focus:border-[#5EEAD4]"
+                      />
                     </div>
                   )}
                 </div>
@@ -1311,7 +1712,7 @@ export const POSPage: React.FC = () => {
                 <div className="space-y-1 text-[11px]">
                   <div className="flex items-center justify-between text-[#A1AEBB]">
                     <span>
-                      Subtotal{" "}
+                      {isKn ? "ಉಪಮೊತ್ತ" : "Subtotal"}{" "}
                       <strong className="text-[#F8FAFC] font-medium tabular-nums ml-1">
                         ₹{subtotal.toFixed(2)}
                       </strong>
@@ -1326,14 +1727,14 @@ export const POSPage: React.FC = () => {
                     )}
                     {effectiveOverallDiscount + lineDiscounts > 0 && (
                       <span className="text-[#FB7185] tabular-nums">
-                        Disc -₹{(effectiveOverallDiscount + lineDiscounts).toFixed(2)}
+                        {isKn ? "ರಿಯಾಯಿತಿ" : "Disc"} -₹{(effectiveOverallDiscount + lineDiscounts).toFixed(2)}
                       </span>
                     )}
                   </div>
 
                   <div className="flex justify-between items-baseline pt-1.5 border-t border-white/[0.08]">
                     <span className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
-                      Grand Total
+                      {isKn ? "ಒಟ್ಟು ಮೊತ್ತ" : "Grand Total"}
                     </span>
                     <span className="text-xl font-extrabold text-[#6EE7B7] tabular-nums tracking-tight">
                       ₹{grandTotal.toFixed(2)}
@@ -1355,13 +1756,24 @@ export const POSPage: React.FC = () => {
                   <CheckCircle className="w-4 h-4" />
                   <span>
                     {isSubmitting
-                      ? "Recording Transaction..."
+                      ? isKn
+                        ? "ಬಿಲ್ ಉಳಿಸಲಾಗುತ್ತಿದೆ..."
+                        : "Recording Transaction..."
                       : paymentMethod === "CREDIT"
                       ? parsedPaidNow > 0
-                        ? `Complete Sale (₹${parsedPaidNow.toFixed(2)} Paid + ₹${creditDue.toFixed(2)} Due)`
+                        ? isKn
+                          ? `ಬಿಲ್ ಪೂರ್ಣಗೊಳಿಸಿ (₹${parsedPaidNow.toFixed(0)} ಪಾವತಿ + ₹${creditDue.toFixed(0)} ಬಾಕಿ)`
+                          : `Complete Sale (₹${parsedPaidNow.toFixed(2)} Paid + ₹${creditDue.toFixed(2)} Due)`
+                        : isKn
+                        ? `ಖಾತಾ ಬಿಲ್ ಪೂರ್ಣಗೊಳಿಸಿ (₹${creditDue.toFixed(0)} ಬಾಕಿ)`
                         : `Complete Sale (₹${creditDue.toFixed(2)} Due on Khata)`
                       : t("completeSale")}
                   </span>
+                  {cart.length > 0 && !isSubmitting && (
+                    <span className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/20 opacity-80">
+                      F9
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
