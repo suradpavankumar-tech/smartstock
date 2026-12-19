@@ -33,6 +33,7 @@ import {
 } from "../utils/whatsapp";
 
 type StatusTab = "ALL" | "COMPLETED" | "CANCELLED";
+type DateRangeTab = "TODAY" | "7D" | "30D" | "ALL";
 
 const PAYMENT_COLORS: Record<string, { badge: string; dot: string; label: string }> = {
   CASH: {
@@ -73,6 +74,7 @@ export const SalesHistoryPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeTab>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusTab>("ALL");
   const [paymentFilter, setPaymentFilter] = useState<string>("ALL");
   const [error, setError] = useState<string | null>(null);
@@ -289,17 +291,33 @@ export const SalesHistoryPage: React.FC = () => {
     }
   };
 
-  // Client filtering + aggregated telemetry
+  // Client filtering (date range + search) + aggregated summary
   const searchFilteredInvoices = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return invoices;
-    return invoices.filter(
-      (inv) =>
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const cutoffMs =
+      dateRange === "TODAY"
+        ? startOfToday
+        : dateRange === "7D"
+        ? startOfToday - 6 * 24 * 60 * 60 * 1000
+        : dateRange === "30D"
+        ? startOfToday - 29 * 24 * 60 * 60 * 1000
+        : null;
+
+    return invoices.filter((inv) => {
+      if (cutoffMs !== null) {
+        const invMs = new Date(inv.created_at).getTime();
+        if (Number.isFinite(invMs) && invMs < cutoffMs) return false;
+      }
+      if (!q) return true;
+      return (
         inv.invoice_number.toLowerCase().includes(q) ||
         (inv.customer_name || "").toLowerCase().includes(q) ||
         (inv.customer_phone || "").toLowerCase().includes(q)
-    );
-  }, [invoices, searchTerm]);
+      );
+    });
+  }, [invoices, searchTerm, dateRange]);
 
   const stats = useMemo(() => {
     let completedCount = 0;
@@ -375,42 +393,71 @@ export const SalesHistoryPage: React.FC = () => {
   }, [searchFilteredInvoices, statusFilter, paymentFilter]);
 
   const hasActiveFilters =
-    searchTerm.trim() !== "" || statusFilter !== "ALL" || paymentFilter !== "ALL";
+    searchTerm.trim() !== "" ||
+    statusFilter !== "ALL" ||
+    paymentFilter !== "ALL" ||
+    dateRange !== "ALL";
 
   const clearFilters = () => {
     setSearchTerm("");
     setStatusFilter("ALL");
     setPaymentFilter("ALL");
+    setDateRange("ALL");
   };
 
   return (
     <div className="max-w-7xl mx-auto pb-2">
       {/* Sales & Invoices Terminal */}
       <div className="rounded-2xl bg-[#0D121D]/90 border border-white/[0.08] shadow-sm relative overflow-hidden backdrop-blur-xl">
-        {/* 1. Terminal Header & Primary Toolbar */}
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
-          <div className="flex items-center gap-3.5 min-w-0">
+        {/* 1. Clean Header + Quick Date Filter */}
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-5 sm:px-7 py-4 border-b border-white/[0.08]">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 text-[#6EE7B7] flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-mono text-[#6EE7B7] tracking-wider uppercase font-semibold">
+                <span className="text-xs font-semibold text-[#6EE7B7] tracking-wider uppercase">
                   {t("navSales")}
                 </span>
                 <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[#A1AEBB] tabular-nums">
-                  {filtered.length} {filtered.length === 1 ? "bill" : "bills"}
+                  {filtered.length} {isKn ? "ಬಿಲ್‌ಗಳು" : filtered.length === 1 ? "bill" : "bills"}
                 </span>
               </div>
               <p className="text-[11.5px] text-[#A1AEBB] truncate mt-0.5">
                 {isKn
-                  ? "ಅಂಗಡಿ ಮಾರಾಟದ ರಶೀದಿಗಳು, ಪಾವತಿ ವಿಧಾನಗಳು, ಮರುಮುದ್ರಣ ಮತ್ತು ಬಿಲ್ ರದ್ದತಿ ಲೆಕ್ಕಪತ್ರ"
-                  : "Immutable GST invoice ledger, tender splits, thermal reprints & audited cancellations"}
+                  ? "ಅಂಗಡಿ ಬಿಲ್‌ಗಳನ್ನು ನೋಡಿ, ಮರುಮುದ್ರಣ ಮಾಡಿ, ವಾಟ್ಸಾಪ್ ಕಳುಹಿಸಿ ಅಥವಾ ವಾಪಸ್ ಮಾಡಿ"
+                  : "View, reprint, WhatsApp, return, or cancel your shop bills"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Quick Date Range Switcher */}
+            <div className="inline-flex p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-[11px] font-semibold">
+              {(
+                [
+                  { key: "TODAY", label: isKn ? "ಇಂದು" : "Today" },
+                  { key: "7D", label: isKn ? "7 ದಿನ" : "7 Days" },
+                  { key: "30D", label: isKn ? "30 ದಿನ" : "30 Days" },
+                  { key: "ALL", label: isKn ? "ಎಲ್ಲಾ" : "All" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setDateRange(tab.key)}
+                  className={`px-2.5 py-1 rounded-lg transition-all whitespace-nowrap ${
+                    dateRange === tab.key
+                      ? "bg-[#5EEAD4]/18 text-[#6EE7B7] font-bold"
+                      : "text-[#A1AEBB] hover:text-[#F8FAFC]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={fetchInvoices}
@@ -424,174 +471,93 @@ export const SalesHistoryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsGstr1ModalOpen(true)}
-              className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="liquid-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              <span>{isKn ? "GST (GSTR-1 / 3B)" : "GST Filing Exports"}</span>
+              <span>{isKn ? "GST ರಫ್ತು" : "GST Export"}</span>
             </button>
           </div>
         </div>
 
-        {/* 2. Cardless Architectural 4-Column KPI Telemetry Strip */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
-          {/* Col 1: Completed Sales */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಒಟ್ಟು ಮಾರಾಟ ಆದಾಯ" : "Billed Revenue"}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6EE7B7] tabular-nums whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#6EE7B7]" />
-                {stats.completedCount} settled
-              </span>
+        {/* 2. Calm 3-Number Summary Strip */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          {/* Stat 1: Total Sales */}
+          <div className="px-5 sm:px-6 py-3.5">
+            <div className="text-[11px] font-medium text-[#A1AEBB]">
+              {isKn ? "ಒಟ್ಟು ಮಾರಾಟ" : "Total Sales"}
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
+            <div className="text-2xl font-extrabold text-[#F8FAFC] tabular-nums mt-1">
               {formatMoney(stats.completedRevenue)}
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>
-                Avg Bill (AOV):{" "}
-                <strong className="text-[#F8FAFC] font-semibold">
-                  {formatMoney(stats.aov)}
-                </strong>
-              </span>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1 tabular-nums">
+              {stats.completedCount} {isKn ? "ಬಿಲ್‌ಗಳು" : "bills"} · {isKn ? "ಸರಾಸರಿ" : "Avg"}{" "}
+              <strong className="text-[#F8FAFC] font-semibold">{formatMoney(stats.aov)}</strong>
             </div>
           </div>
 
-          {/* Col 2: Cash vs Digital Collection */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ನಗದು ಮತ್ತು ಡಿಜಿಟಲ್" : "Cash & Digital Tender"}
-              </span>
-              <span className="text-[11px] font-medium text-[#7DD3FC] tabular-nums whitespace-nowrap">
-                {stats.completedRevenue > 0
-                  ? `${Math.round(((stats.cashTotal + stats.upiCardTotal) / stats.completedRevenue) * 100)}% collected`
-                  : "0%"}
-              </span>
+          {/* Stat 2: Cash & UPI Collected */}
+          <div className="px-5 sm:px-6 py-3.5">
+            <div className="text-[11px] font-medium text-[#A1AEBB]">
+              {isKn ? "ನಗದು & UPI ಸಂಗ್ರಹ" : "Cash & UPI Collected"}
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#7DD3FC] tracking-tight tabular-nums mt-2">
+            <div className="text-2xl font-extrabold text-[#6EE7B7] tabular-nums mt-1">
               {formatMoney(stats.cashTotal + stats.upiCardTotal)}
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Cash: {formatMoney(stats.cashTotal)}</span>
-              <span>UPI/Card: {formatMoney(stats.upiCardTotal)}</span>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1 flex items-center gap-3 tabular-nums">
+              <span>
+                {isKn ? "ನಗದು:" : "Cash:"} {formatMoney(stats.cashTotal)}
+              </span>
+              <span>
+                UPI/Card: {formatMoney(stats.upiCardTotal)}
+              </span>
             </div>
           </div>
 
-          {/* Col 3: Khata / Credit Issued */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
+          {/* Stat 3: Khata / Credit (Clickable 1-Tap Filter) */}
+          <button
+            type="button"
+            onClick={() => setPaymentFilter(paymentFilter === "CREDIT" ? "ALL" : "CREDIT")}
+            className="px-5 sm:px-6 py-3.5 text-left hover:bg-white/[0.025] transition-colors"
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಖಾತೆ ಉದ್ದರಿ ಮಾರಾಟ" : "Khata Credit Billed"}
+              <span className="text-[11px] font-medium text-[#A1AEBB]">
+                {isKn ? "ಖಾತಾ (ಉದ್ದರಿ)" : "Khata (Credit)"}
               </span>
-              <span
-                className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                  stats.khataBillCount > 0 ? "text-[#FBBF24]" : "text-[#A1AEBB]"
-                }`}
-              >
-                {stats.khataBillCount} {stats.khataBillCount === 1 ? "bill" : "bills"}
-              </span>
+              {stats.khataBillCount > 0 && (
+                <span className="text-[10.5px] font-semibold text-[#FBBF24]">
+                  {paymentFilter === "CREDIT"
+                    ? isKn
+                      ? "ಎಲ್ಲಾ ನೋಡಿ"
+                      : "Show All"
+                    : isKn
+                    ? "ಖಾತಾ ನೋಡಿ →"
+                    : "Filter →"}
+                </span>
+              )}
             </div>
             <div
-              className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
+              className={`text-2xl font-extrabold tabular-nums mt-1 ${
                 stats.khataCreditTotal > 0 ? "text-[#FBBF24]" : "text-[#F8FAFC]"
               }`}
             >
               {formatMoney(stats.khataCreditTotal)}
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
-              <span>Receivable on ledger</span>
-              <span className={stats.khataCreditTotal > 0 ? "text-[#FBBF24]" : "text-[#6EE7B7]"}>
-                {stats.khataCreditTotal > 0 ? "Credit Terms" : "All Cash/UPI"}
-              </span>
+            <div className="text-[11px] text-[#A1AEBB]/80 mt-1 tabular-nums">
+              {stats.khataBillCount > 0
+                ? `${stats.khataBillCount} ${isKn ? "ಖಾತಾ ಬಿಲ್‌ಗಳು" : "Khata bills"}`
+                : isKn
+                ? "ಎಲ್ಲಾ ನಗದು / UPI"
+                : "All Cash / UPI"}
+              {stats.cancelledCount > 0 && (
+                <span className="ml-2 text-[#FB7185]">
+                  · {stats.cancelledCount} {isKn ? "ರದ್ದಾಗಿದೆ" : "cancelled"}
+                </span>
+              )}
             </div>
-          </div>
-
-          {/* Col 4: Voided / Cancelled */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ರದ್ದಾದ ಬಿಲ್ಲುಗಳು" : "Voided / Cancelled"}
-              </span>
-              <span
-                className={`text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                  stats.cancelledCount > 0 ? "text-[#FB7185]" : "text-[#6EE7B7]"
-                }`}
-              >
-                {stats.cancelledCount > 0 ? `${stats.cancelledCount} reversed` : "Clean Ledger"}
-              </span>
-            </div>
-            <div
-              className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
-                stats.cancelledCount > 0 ? "text-[#FB7185]" : "text-[#F8FAFC]"
-              }`}
-            >
-              {formatMoney(stats.cancelledValue)}
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
-              <span>Restocked & audited</span>
-              <span>{stats.cancelledCount} count</span>
-            </div>
-          </div>
+          </button>
         </div>
 
-        {/* 3. Payment Tender Proportion Mix (Interactive Filter Strip) */}
-        {stats.methodBreakdown.length > 0 && (
-          <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] bg-[#080B10]/20 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#A1AEBB]">
-                {isKn ? "ಪಾವತಿ ವಿಧಾನಗಳ ಹಂಚಿಕೆ" : "Tender Mix Breakdown"}
-              </span>
-              <div className="flex flex-wrap items-center gap-3 text-[11px]">
-                {stats.methodBreakdown.map(([method, amt]) => {
-                  const cfg = PAYMENT_COLORS[method] || PAYMENT_COLORS.SPLIT;
-                  const pct =
-                    stats.completedRevenue > 0
-                      ? Math.round((amt / stats.completedRevenue) * 100)
-                      : 0;
-                  const isFiltered = paymentFilter === method;
-                  return (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => setPaymentFilter(isFiltered ? "ALL" : method)}
-                      className={`inline-flex items-center gap-1.5 transition-opacity tabular-nums ${
-                        paymentFilter !== "ALL" && !isFiltered
-                          ? "opacity-45 hover:opacity-85"
-                          : "opacity-100"
-                      }`}
-                      title={`Filter by ${cfg.label}`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${cfg.dot}`} />
-                      <span className="text-[#A1AEBB] font-medium">{cfg.label}</span>
-                      <span className="text-[#F8FAFC] font-semibold">{formatMoney(amt)}</span>
-                      <span className="text-[#A1AEBB]/70 text-[10px]">({pct}%)</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-px">
-              {stats.methodBreakdown.map(([method, amt]) => {
-                const cfg = PAYMENT_COLORS[method] || PAYMENT_COLORS.SPLIT;
-                const pct =
-                  stats.completedRevenue > 0 ? (amt / stats.completedRevenue) * 100 : 0;
-                return (
-                  <div
-                    key={method}
-                    style={{ width: `${pct}%` }}
-                    title={`${cfg.label}: ${formatMoney(amt)} (${pct.toFixed(1)}%)`}
-                    className={`h-full transition-all duration-500 ${cfg.dot}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* 4. Integrated Search, Status Underline Tabs & Tender Filter */}
+        {/* 3. Search, Status Tabs & Payment Filter */}
         <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="relative flex-1 lg:max-w-md">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#A1AEBB]" />
@@ -670,26 +636,26 @@ export const SalesHistoryPage: React.FC = () => {
               <select
                 value={paymentFilter}
                 onChange={(e) => setPaymentFilter(e.target.value)}
-                aria-label="Filter by payment method"
+                aria-label={isKn ? "ಪಾವತಿ ವಿಧಾನ" : "Filter by payment method"}
                 className="px-3 py-1.5 bg-[#080B10]/80 border border-white/[0.12] rounded-xl text-xs font-medium text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
               >
                 <option value="ALL" className="bg-[#111722] text-[#F8FAFC]">
-                  All Payment Methods
+                  {isKn ? "ಎಲ್ಲಾ ಪಾವತಿಗಳು" : "All Payments"}
                 </option>
                 <option value="CASH" className="bg-[#111722] text-[#F8FAFC]">
-                  Cash
+                  {isKn ? "ನಗದು (Cash)" : "Cash"}
                 </option>
                 <option value="UPI" className="bg-[#111722] text-[#F8FAFC]">
                   UPI
                 </option>
                 <option value="CARD" className="bg-[#111722] text-[#F8FAFC]">
-                  Card
+                  {isKn ? "ಕಾರ್ಡ್ (Card)" : "Card"}
                 </option>
                 <option value="CREDIT" className="bg-[#111722] text-[#F8FAFC]">
-                  Khata (Credit)
+                  {isKn ? "ಖಾತಾ (ಉದ್ದರಿ)" : "Khata (Credit)"}
                 </option>
                 <option value="SPLIT" className="bg-[#111722] text-[#F8FAFC]">
-                  Split
+                  {isKn ? "ವಿಭಜಿತ (Split)" : "Split"}
                 </option>
               </select>
             </div>
@@ -763,19 +729,17 @@ export const SalesHistoryPage: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* Desktop Invoices Table (>=md) */}
+              {/* Clean 6-Column Desktop Invoices Table (>=md) */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
                     <tr>
-                      <th className="px-5 sm:px-7 py-3">Invoice #</th>
-                      <th className="px-4 py-3">Date & Time</th>
-                      <th className="px-4 py-3">Customer</th>
-                      <th className="px-4 py-3">Payment</th>
-                      <th className="px-4 py-3 text-right">Items</th>
-                      <th className="px-4 py-3 text-right">Total Amount</th>
-                      <th className="px-4 py-3 text-center">Status</th>
-                      <th className="px-5 sm:px-7 py-3 text-right">Actions</th>
+                      <th className="px-5 sm:px-7 py-3">{isKn ? "ಬಿಲ್ & ದಿನಾಂಕ" : "Bill # & Date"}</th>
+                      <th className="px-4 py-3">{isKn ? "ಗ್ರಾಹಕರು" : "Customer"}</th>
+                      <th className="px-4 py-3">{isKn ? "ಪಾವತಿ" : "Payment"}</th>
+                      <th className="px-4 py-3 text-right">{isKn ? "ವಸ್ತುಗಳು" : "Items"}</th>
+                      <th className="px-4 py-3 text-right">{isKn ? "ಮೊತ್ತ & ಸ್ಥಿತಿ" : "Amount"}</th>
+                      <th className="px-5 sm:px-7 py-3 text-right">{isKn ? "ಕ್ರಿಯೆಗಳು" : "Actions"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.06]">
@@ -787,7 +751,7 @@ export const SalesHistoryPage: React.FC = () => {
                           key={inv.id}
                           className="border-l-2 border-l-transparent hover:border-l-[#5EEAD4]/75 hover:bg-white/[0.025] transition-all"
                         >
-                          <td className="px-5 sm:px-7 py-3.5 whitespace-nowrap">
+                          <td className="px-5 sm:px-7 py-3 whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => setSelectedInvoice(inv)}
@@ -795,24 +759,22 @@ export const SalesHistoryPage: React.FC = () => {
                             >
                               {inv.invoice_number}
                             </button>
-                            {inv.created_by_name && (
-                              <div className="text-[10px] text-[#A1AEBB]/70 mt-0.5">
-                                By <KannadaText text={inv.created_by_name} />
-                              </div>
-                            )}
+                            <div className="text-[10.5px] text-[#A1AEBB]/80 font-mono tabular-nums mt-0.5">
+                              {new Date(inv.created_at).toLocaleString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                              {inv.created_by_name && (
+                                <span className="font-sans ml-1.5 text-[#A1AEBB]/60">
+                                  · <KannadaText text={inv.created_by_name} />
+                                </span>
+                              )}
+                            </div>
                           </td>
 
-                          <td className="px-4 py-3.5 text-[11px] text-[#A1AEBB] font-mono tabular-nums whitespace-nowrap">
-                            {new Date(inv.created_at).toLocaleString("en-IN", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </td>
-
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3">
                             {inv.customer_name ? (
                               <div>
                                 <div className="font-semibold text-[#F8FAFC]">
@@ -826,12 +788,12 @@ export const SalesHistoryPage: React.FC = () => {
                               </div>
                             ) : (
                               <span className="text-[#A1AEBB]/65 italic">
-                                {isKn ? "ಸಾಮಾನ್ಯ ಗ್ರಾಹಕರು" : "Walk-in Customer"}
+                                {isKn ? "ಸಾಮಾನ್ಯ ಗ್ರಾಹಕರು" : "Walk-in"}
                               </span>
                             )}
                           </td>
 
-                          <td className="px-4 py-3.5 whitespace-nowrap">
+                          <td className="px-4 py-3 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold border ${pStyle.badge}`}
                             >
@@ -839,35 +801,42 @@ export const SalesHistoryPage: React.FC = () => {
                             </span>
                             {inv.payment_method === "CREDIT" && inv.payment_status === "DUE" && (
                               <span className="block text-[9.5px] text-[#FBBF24] font-semibold mt-0.5">
-                                Khata Due
+                                {isKn ? "ಖಾತಾ ಬಾಕಿ" : "Khata Due"}
                               </span>
                             )}
                           </td>
 
-                          <td className="px-4 py-3.5 text-right font-mono text-[#A1AEBB] tabular-nums">
+                          <td className="px-4 py-3 text-right font-mono text-[#A1AEBB] tabular-nums">
                             {inv.items?.length || 0}
                           </td>
 
-                          <td className="px-4 py-3.5 text-right font-mono font-bold text-[13px] text-[#F8FAFC] tabular-nums whitespace-nowrap">
-                            {formatMoney(inv.total_amount)}
-                          </td>
-
-                          <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                            {isCompleted ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#6EE7B7]/12 text-[#6EE7B7] border border-[#6EE7B7]/35">
-                                <CheckCircle2 className="w-3 h-3" />
-                                {isKn ? "ಪೂರ್ಣ" : "Completed"}
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-bold bg-[#FB7185]/12 text-[#FB7185] border border-[#FB7185]/35">
-                                <XCircle className="w-3 h-3" />
-                                {inv.status === "REFUNDED"
-                                  ? "Refunded"
-                                  : isKn
-                                  ? "ರದ್ದು"
-                                  : "Cancelled"}
-                              </span>
-                            )}
+                          <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+                            <div
+                              className={`font-mono font-bold text-[13px] ${
+                                isCompleted ? "text-[#F8FAFC]" : "text-[#A1AEBB] line-through"
+                              }`}
+                            >
+                              {formatMoney(inv.total_amount)}
+                            </div>
+                            <div className="mt-0.5">
+                              {isCompleted ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#6EE7B7]">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#6EE7B7]" />
+                                  {isKn ? "ಪೂರ್ಣ" : "Paid"}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#FB7185]">
+                                  <XCircle className="w-3 h-3" />
+                                  {inv.status === "REFUNDED"
+                                    ? isKn
+                                      ? "ವಾಪಸ್"
+                                      : "Refunded"
+                                    : isKn
+                                    ? "ರದ್ದು"
+                                    : "Cancelled"}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           <td className="px-5 sm:px-7 py-3.5 text-right whitespace-nowrap">
