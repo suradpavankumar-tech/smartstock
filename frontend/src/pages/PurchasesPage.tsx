@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   Truck,
   Plus,
-  CheckCircle,
   CheckCircle2,
   AlertCircle,
   RefreshCw,
@@ -11,9 +10,9 @@ import {
   Search,
   Filter,
   PackageCheck,
-  ShieldCheck,
   Eye,
   X,
+  Sparkles,
 } from "lucide-react";
 import { api } from "../services/api";
 import { PurchaseOrder, Supplier, Product, Business } from "../types";
@@ -250,28 +249,55 @@ export const PurchasesPage: React.FC = () => {
     setSupplierFilter("ALL");
   };
 
-  const openNewOrderModal = () => {
+  const lowStockProducts = useMemo(
+    () =>
+      products.filter(
+        (p) => !p.is_archived && (p.is_low_stock || p.current_stock <= (p.reorder_threshold || 0))
+      ),
+    [products]
+  );
+
+  const openNewOrderModal = (prefillLowStock = false) => {
     const todayIso = toLocalISODate(new Date());
-    const defaultSup = suppliers[0];
+    const targetLowStock = prefillLowStock ? lowStockProducts.slice(0, 12) : [];
+    const preferredSupId = targetLowStock[0]?.supplier_id;
+    const defaultSup =
+      (preferredSupId ? suppliers.find((s) => s.id === preferredSupId) : undefined) ||
+      suppliers[0];
     setSelectedSupplierId(defaultSup?.id);
     setOrderDate(todayIso);
     setExpectedDeliveryDate(
       addDaysLocalISO(todayIso, defaultSup?.lead_time_days || 3)
     );
-    setPoNotes("");
+    setPoNotes(prefillLowStock ? "Low-stock restock order" : "");
     setCreateError(null);
-    setOrderItems(
-      products.length > 0
-        ? [
-            {
-              product_id: products[0].id,
-              quantity: 10,
-              cost: products[0].purchase_cost,
-              tax_rate_percent: products[0].tax_rate_percent || 0,
-            },
-          ]
-        : []
-    );
+    if (targetLowStock.length > 0) {
+      setOrderItems(
+        targetLowStock.map((p) => ({
+          product_id: p.id,
+          quantity: Math.max(
+            p.min_order_qty || 10,
+            Math.ceil(Math.max(0, (p.reorder_threshold || 10) * 2 - p.current_stock)),
+            5
+          ),
+          cost: p.purchase_cost,
+          tax_rate_percent: p.tax_rate_percent || 0,
+        }))
+      );
+    } else {
+      setOrderItems(
+        products.length > 0
+          ? [
+              {
+                product_id: products[0].id,
+                quantity: 10,
+                cost: products[0].purchase_cost,
+                tax_rate_percent: products[0].tax_rate_percent || 0,
+              },
+            ]
+          : []
+      );
+    }
     setIsNewOrderModalOpen(true);
   };
 
@@ -597,13 +623,13 @@ export const PurchasesPage: React.FC = () => {
               </div>
               <p className="text-[11.5px] text-[#A1AEBB] mt-0.5">
                 {isKn
-                  ? "ಖರೀದಿ ಆದೇಶಗಳನ್ನು ರಚಿಸಿ, ವಾಟ್ಸಾಪ್/ಇಮೇಲ್ ಮೂಲಕ ಪೂರೈಕೆದಾರರಿಗೆ ಕಳುಹಿಸಿ ಮತ್ತು ದಾಸ್ತಾನು ಸ್ವೀಕರಿಸಿ"
-                  : "Issue stock purchase indents, dispatch via WhatsApp or Email, and receive batch deliveries"}
+                  ? "ಪೂರೈಕೆದಾರರಿಗೆ ಖರೀದಿ ಆದೇಶ ಕಳುಹಿಸಿ ಮತ್ತು ಬಂದ ದಾಸ್ತಾನು ಸ್ವೀಕರಿಸಿ"
+                  : "Order stock from suppliers, share on WhatsApp, and receive deliveries"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={loadData}
@@ -614,218 +640,111 @@ export const PurchasesPage: React.FC = () => {
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-[#5EEAD4]" : ""}`} />
             </button>
 
+            {lowStockProducts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openNewOrderModal(true)}
+                className="liquid-btn-secondary px-3 py-2 rounded-xl text-xs font-semibold text-[#FBBF24] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {isKn
+                    ? `ಕಡಿಮೆ ದಾಸ್ತಾನು (${lowStockProducts.length})`
+                    : `Order Low Stock (${lowStockProducts.length})`}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={openNewOrderModal}
+              onClick={() => openNewOrderModal(false)}
               className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span>{isKn ? "ಹೊಸ ಖರೀದಿ ಆದೇಶ" : "New Purchase Order"}</span>
+              <span>{isKn ? "ಹೊಸ ಆದೇಶ" : "New Order"}</span>
             </button>
           </div>
         </div>
 
-        {/* 2. Cardless Architectural 4-Column KPI Telemetry Strip */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
-          {/* Col 1: Total Procurement Spend */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಒಟ್ಟು ಖರೀದಿ ಮೊತ್ತ" : "Procurement Volume"}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6EE7B7] tabular-nums whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#6EE7B7]" />
-                {stats.activeTotal} active POs
-              </span>
+        {/* 2. Calm 3-Number Summary Strip */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB]">
+                {isKn ? "ಒಟ್ಟು ಖರೀದಿ" : "Total Ordered"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-1">
+                {formatMoney(stats.totalValue)}
+              </div>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {formatMoney(stats.totalValue)}
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Settled: {formatMoney(stats.completedValue)}</span>
-              <span>{stats.completionRatePct}% closed</span>
+            <div className="text-right text-[11px] text-[#A1AEBB] tabular-nums">
+              <div className="font-mono font-semibold text-[#6EE7B7]">
+                {stats.activeTotal} {isKn ? "ಆದೇಶಗಳು" : "orders"}
+              </div>
+              <div>{stats.completionRatePct}% {isKn ? "ಪೂರ್ಣ" : "closed"}</div>
             </div>
           </div>
 
-          {/* Col 2: Awaiting / Partial Delivery */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಬಾಕಿ ಇರುವ ಸರಬರಾಜು" : "Open / Pending POs"}
-              </span>
-              {stats.openCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStatusTab(stats.orderedCount > 0 ? "ORDERED" : "PARTIALLY_RECEIVED")
-                  }
-                  className="text-[11px] font-semibold text-[#FBBF24] hover:underline whitespace-nowrap"
-                >
-                  Filter Open →
-                </button>
-              ) : (
-                <span className="text-[11px] font-semibold text-[#6EE7B7]">All Received</span>
-              )}
+          <button
+            type="button"
+            onClick={() =>
+              stats.openCount > 0 &&
+              setStatusTab(
+                statusTab === "ORDERED" || statusTab === "PARTIALLY_RECEIVED"
+                  ? "ALL"
+                  : stats.orderedCount > 0
+                  ? "ORDERED"
+                  : "PARTIALLY_RECEIVED"
+              )
+            }
+            className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors"
+          >
+            <div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB]">
+                {isKn ? "ಬಾಕಿ ಸರಬರಾಜು" : "Pending Delivery"}
+              </div>
+              <div
+                className={`text-2xl font-extrabold tracking-tight tabular-nums mt-1 ${
+                  stats.openCount > 0 ? "text-[#FBBF24]" : "text-[#F8FAFC]"
+                }`}
+              >
+                {formatMoney(stats.openValue)}
+              </div>
             </div>
-            <div
-              className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
-                stats.openCount > 0 ? "text-[#FBBF24]" : "text-[#F8FAFC]"
-              }`}
-            >
-              {formatMoney(stats.openValue)}
+            <div className="text-right text-[11px] tabular-nums">
+              <div className={stats.openCount > 0 ? "font-semibold text-[#FBBF24]" : "text-[#6EE7B7] font-semibold"}>
+                {stats.openCount > 0
+                  ? `${stats.openCount} ${isKn ? "ಬಾಕಿ" : "open"}`
+                  : isKn
+                  ? "ಎಲ್ಲಾ ಸ್ವೀಕರಿಸಲಾಗಿದೆ"
+                  : "All received"}
+              </div>
+              <div className="text-[#A1AEBB]">
+                {stats.orderedCount} {isKn ? "ಆದೇಶ" : "ordered"} · {stats.partialCount}{" "}
+                {isKn ? "ಭಾಗಶಃ" : "partial"}
+              </div>
             </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Ordered: {stats.orderedCount}</span>
-              <span>Partial: {stats.partialCount}</span>
-            </div>
-          </div>
+          </button>
 
-          {/* Col 3: Completed & Received */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಪೂರ್ಣಗೊಂಡ ಆದೇಶಗಳು" : "Completed Receipts"}
-              </span>
-              <span className="text-[11px] font-medium text-[#6EE7B7] whitespace-nowrap">
-                Stock Posted
-              </span>
+          <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB]">
+                {isKn ? "ಸ್ವೀಕರಿಸಿದ ದಾಸ್ತಾನು" : "Received"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#6EE7B7] tracking-tight tabular-nums mt-1">
+                {formatMoney(stats.completedValue)}
+              </div>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#6EE7B7] tracking-tight tabular-nums mt-2">
-              {stats.completedCount}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">
-                {stats.completedCount === 1 ? "order" : "orders"}
-              </span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Closed value: {formatMoney(stats.completedValue)}</span>
-            </div>
-          </div>
-
-          {/* Col 4: Real Receiving Fill Rate */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ವಸ್ತುಗಳ ಪೂರೈಕೆ ದರ" : "Unit Fill Rate"}
-              </span>
-              <span className="text-[11px] font-medium text-[#7DD3FC] whitespace-nowrap">
-                Received vs Ordered
-              </span>
-            </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#7DD3FC] tracking-tight tabular-nums mt-2">
-              {stats.fillRatePct}%
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>
-                {Number(stats.totalReceivedUnits.toFixed(1))} /{" "}
-                {Number(stats.totalOrderedUnits.toFixed(1))} units
-              </span>
-              <span className="text-[#7DD3FC] font-medium">Audited GRN</span>
+            <div className="text-right text-[11px] text-[#A1AEBB] tabular-nums">
+              <div className="font-mono font-semibold text-[#7DD3FC]">
+                {stats.fillRatePct}% {isKn ? "ಪೂರೈಕೆ" : "filled"}
+              </div>
+              <div>
+                {stats.completedCount} {isKn ? "ಪೂರ್ಣ" : "completed"}
+              </div>
             </div>
           </div>
         </div>
-
-        {/* 3. Interactive Delivery Pipeline Mix Bar */}
-        {stats.activeTotal > 0 && (
-          <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] bg-[#080B10]/20">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB]">
-                PO Pipeline Mix (Click Status to Filter)
-              </span>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#A1AEBB] tabular-nums">
-                {(
-                  [
-                    {
-                      key: "COMPLETED" as POStatusTab,
-                      label: "Completed",
-                      val: stats.completedValue,
-                      count: stats.completedCount,
-                      dot: "bg-[#6EE7B7]",
-                    },
-                    {
-                      key: "PARTIALLY_RECEIVED" as POStatusTab,
-                      label: "Partial",
-                      val: stats.partialCount > 0 ? stats.openValue : 0,
-                      count: stats.partialCount,
-                      dot: "bg-[#7DD3FC]",
-                    },
-                    {
-                      key: "ORDERED" as POStatusTab,
-                      label: "Ordered",
-                      val: stats.orderedCount > 0 ? stats.openValue : 0,
-                      count: stats.orderedCount,
-                      dot: "bg-[#FBBF24]",
-                    },
-                  ] as const
-                )
-                  .filter((seg) => seg.count > 0)
-                  .map((seg) => {
-                    const pct =
-                      stats.activeTotal > 0
-                        ? Math.round((seg.count / stats.activeTotal) * 100)
-                        : 0;
-                    return (
-                      <button
-                        key={seg.key}
-                        type="button"
-                        onClick={() =>
-                          setStatusTab(statusTab === seg.key ? "ALL" : seg.key)
-                        }
-                        className={`inline-flex items-center gap-1.5 transition-opacity hover:opacity-100 ${
-                          statusTab !== "ALL" && statusTab !== seg.key
-                            ? "opacity-45"
-                            : "opacity-100"
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${seg.dot}`} />
-                        <span className="text-[#F8FAFC]/90 font-medium">{seg.label}</span>
-                        <span className="font-mono text-[#A1AEBB]">
-                          {seg.count} ({pct}%)
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-0.5">
-              {stats.completedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStatusTab(statusTab === "COMPLETED" ? "ALL" : "COMPLETED")
-                  }
-                  style={{ width: `${(stats.completedCount / stats.activeTotal) * 100}%` }}
-                  title={`Completed: ${stats.completedCount} order(s)`}
-                  className="h-full bg-[#6EE7B7] transition-all duration-500"
-                />
-              )}
-              {stats.partialCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStatusTab(
-                      statusTab === "PARTIALLY_RECEIVED" ? "ALL" : "PARTIALLY_RECEIVED"
-                    )
-                  }
-                  style={{ width: `${(stats.partialCount / stats.activeTotal) * 100}%` }}
-                  title={`Partial Delivery: ${stats.partialCount} order(s)`}
-                  className="h-full bg-[#7DD3FC] transition-all duration-500"
-                />
-              )}
-              {stats.orderedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStatusTab(statusTab === "ORDERED" ? "ALL" : "ORDERED")
-                  }
-                  style={{ width: `${(stats.orderedCount / stats.activeTotal) * 100}%` }}
-                  title={`Ordered (Awaiting Dispatch): ${stats.orderedCount} order(s)`}
-                  className="h-full bg-[#FBBF24] transition-all duration-500"
-                />
-              )}
-            </div>
-          </div>
-        )}
 
         {/* 4. Integrated Search, Status Underline Tabs & Supplier Filter */}
         <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -980,11 +899,11 @@ export const PurchasesPage: React.FC = () => {
                 )}
                 <button
                   type="button"
-                  onClick={openNewOrderModal}
+                  onClick={() => openNewOrderModal(false)}
                   className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>New Purchase Order</span>
+                  <span>{isKn ? "ಹೊಸ ಆದೇಶ" : "New Order"}</span>
                 </button>
               </div>
             </div>
@@ -1118,18 +1037,17 @@ export const PurchasesPage: React.FC = () => {
                 })}
               </div>
 
-              {/* Desktop Table View (>=md) */}
+              {/* Desktop 6-Column Table View (>=md) */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                 <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
                   <tr>
-                    <th className="px-4 sm:px-6 py-3 whitespace-nowrap">PO Number</th>
-                    <th className="px-3 py-3">Supplier</th>
-                    <th className="px-3 py-3 whitespace-nowrap">Order &amp; ETA</th>
-                    <th className="px-3 py-3">Status &amp; Fill</th>
-                    <th className="px-3 py-3 text-right whitespace-nowrap">Total Amount</th>
-                    <th className="px-3 py-3 text-center">Transmit</th>
-                    <th className="px-4 sm:px-6 py-3 text-right">Stock Action</th>
+                    <th className="px-4 sm:px-6 py-3 whitespace-nowrap">{isKn ? "ಆದೇಶ ಸಂಖ್ಯೆ" : "Order #"}</th>
+                    <th className="px-3 py-3">{isKn ? "ಪೂರೈಕೆದಾರ" : "Supplier"}</th>
+                    <th className="px-3 py-3 whitespace-nowrap">{isKn ? "ದಿನಾಂಕ" : "Date & ETA"}</th>
+                    <th className="px-3 py-3">{isKn ? "ಸ್ಥಿತಿ" : "Status"}</th>
+                    <th className="px-3 py-3 text-right whitespace-nowrap">{isKn ? "ಮೊತ್ತ" : "Total"}</th>
+                    <th className="px-4 sm:px-6 py-3 text-right">{isKn ? "ಕ್ರಿಯೆಗಳು" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -1155,7 +1073,7 @@ export const PurchasesPage: React.FC = () => {
                           </button>
                           <div className="text-[10.5px] text-[#A1AEBB]/80 mt-0.5 tabular-nums">
                             {po.items?.length || 0}{" "}
-                            {(po.items?.length || 0) === 1 ? "line" : "lines"}
+                            {isKn ? "ವಸ್ತುಗಳು" : (po.items?.length || 0) === 1 ? "item" : "items"}
                           </div>
                         </td>
 
@@ -1190,7 +1108,7 @@ export const PurchasesPage: React.FC = () => {
                           </span>
                           {orderedQty > 0 && (
                             <div className="text-[10px] font-mono text-[#A1AEBB]/80 mt-1 tabular-nums">
-                              {Number(receivedQty.toFixed(1))} / {Number(orderedQty.toFixed(1))} units
+                              {Number(receivedQty.toFixed(1))} / {Number(orderedQty.toFixed(1))} {isKn ? "ಯೂನಿಟ್" : "units"}
                             </div>
                           )}
                         </td>
@@ -1201,40 +1119,35 @@ export const PurchasesPage: React.FC = () => {
                           </div>
                           {po.tax_amount > 0 && (
                             <div className="text-[10px] text-[#A1AEBB]/75">
-                              Incl. tax {formatMoney(po.tax_amount)}
+                              {isKn ? "ತೆರಿಗೆ" : "Tax"} {formatMoney(po.tax_amount)}
                             </div>
                           )}
-                        </td>
-
-                        <td className="px-3 py-3.5 text-center whitespace-nowrap">
-                          <div className="inline-flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSendWhatsApp(po)}
-                              title="Send Order Indent on WhatsApp"
-                              className="liquid-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-[#6EE7B7]"
-                            >
-                              <MessageCircle className="w-3 h-3" />
-                              <span>WhatsApp</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPrintPO(po)}
-                              title="Print Formal PO Indent"
-                              className="liquid-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-[#A1AEBB] hover:text-[#F8FAFC]"
-                            >
-                              <Printer className="w-3 h-3 text-[#7DD3FC]" />
-                              <span>Indent</span>
-                            </button>
-                          </div>
                         </td>
 
                         <td className="px-4 sm:px-6 py-3.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
+                              onClick={() => handleSendWhatsApp(po)}
+                              title={isKn ? "ವಾಟ್ಸಾಪ್ ಕಳುಹಿಸಿ" : "Share on WhatsApp"}
+                              aria-label={`WhatsApp ${po.po_number}`}
+                              className="p-1.5 rounded-lg text-[#6EE7B7] hover:bg-[#6EE7B7]/12 transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPrintPO(po)}
+                              title={isKn ? "ಪ್ರಿಂಟ್ ಮಾಡಿ" : "Print PO"}
+                              aria-label={`Print ${po.po_number}`}
+                              className="p-1.5 rounded-lg text-[#7DD3FC] hover:bg-[#7DD3FC]/12 transition-colors"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setDetailPO(po)}
-                              title="Inspect PO Line Items"
+                              title={isKn ? "ವಿವರ ನೋಡಿ" : "View Details"}
                               aria-label={`View ${po.po_number}`}
                               className="p-1.5 rounded-lg text-[#A1AEBB] hover:text-[#F8FAFC] hover:bg-white/[0.08] transition-colors"
                             >
@@ -1245,15 +1158,15 @@ export const PurchasesPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => openReceiveModal(po)}
-                                className="liquid-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                                className="liquid-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ml-0.5"
                               >
                                 <PackageCheck className="w-3.5 h-3.5" />
-                                <span>Receive</span>
+                                <span>{isKn ? "ಸ್ವೀಕರಿಸಿ" : "Receive"}</span>
                               </button>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6EE7B7] px-2">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6EE7B7] pl-1">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Received</span>
+                                <span>{isKn ? "ಪೂರ್ಣ" : "Received"}</span>
                               </span>
                             )}
                           </div>
