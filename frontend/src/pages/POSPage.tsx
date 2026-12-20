@@ -17,6 +17,7 @@ import {
   PromoValidateResponse,
 } from "../types";
 import { useLanguage } from "../context/LanguageContext";
+import { useAuth } from "../context/AuthContext";
 import { useOfflineSync } from "../context/OfflineSyncContext";
 import { announcePayment } from "../utils/soundbox";
 import { buildWhatsAppUrl, buildInvoiceWhatsAppMessage } from "../utils/whatsapp";
@@ -33,7 +34,12 @@ import { PosOwnerUpiModal } from "../features/pos/PosOwnerUpiModal";
 
 export const POSPage: React.FC = () => {
   const { t, language, formatMoney, tData } = useLanguage();
+  const { currentBusiness } = useAuth();
   const { isOnline, enqueueAction } = useOfflineSync();
+  const bizId = currentBusiness?.id ?? null;
+  const posProductsCacheKey = bizId ? `smartstock_pos_products_biz_${bizId}` : null;
+  const posCustomersCacheKey = bizId ? `smartstock_pos_customers_biz_${bizId}` : null;
+  const posBusinessCacheKey = bizId ? `smartstock_pos_business_biz_${bizId}` : null;
   const [business, setBusiness] = useState<Business | null>(null);
   const [businessLoaded, setBusinessLoaded] = useState(false);
   
@@ -219,13 +225,28 @@ export const POSPage: React.FC = () => {
   const loadCustomersAndPromos = async () => {
     try {
       const [custs, promos] = await Promise.all([
-        api.getCustomers().catch(() => [] as Customer[]),
+        api.getCustomers(),
         api.getPromos(true).catch(() => [] as PromoCode[]),
       ]);
       setCustomersList(custs);
       setAvailablePromos(promos);
+      if (posCustomersCacheKey) {
+        try {
+          localStorage.setItem(posCustomersCacheKey, JSON.stringify(custs));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
     } catch {
-      // Non-blocking enrichment
+      // Offline fallback: load cached customers for Khata autocomplete
+      if (posCustomersCacheKey) {
+        try {
+          const cached = localStorage.getItem(posCustomersCacheKey);
+          if (cached) setCustomersList(JSON.parse(cached) as Customer[]);
+        } catch {
+          // Ignore corrupt cache
+        }
+      }
     }
   };
 
@@ -238,9 +259,28 @@ export const POSPage: React.FC = () => {
       .then((profile) => {
         setBusiness(profile);
         setBusinessLoaded(true);
+        if (posBusinessCacheKey) {
+          try {
+            localStorage.setItem(posBusinessCacheKey, JSON.stringify(profile));
+          } catch {
+            // Ignore quota errors
+          }
+        }
       })
       .catch((err) => {
         console.error("Failed to load shop receipt settings", err);
+        if (posBusinessCacheKey) {
+          try {
+            const cachedBiz = localStorage.getItem(posBusinessCacheKey);
+            if (cachedBiz) {
+              setBusiness(JSON.parse(cachedBiz) as Business);
+              setBusinessLoaded(true);
+              return;
+            }
+          } catch {
+            // Ignore corrupt cache
+          }
+        }
         setErrorMessage(t("loadBusinessSettingsForBilling"));
       });
 
@@ -265,8 +305,27 @@ export const POSPage: React.FC = () => {
     try {
       const data = await api.getProducts();
       setProducts(data);
+      if (posProductsCacheKey) {
+        try {
+          localStorage.setItem(posProductsCacheKey, JSON.stringify(data));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
     } catch (err: unknown) {
       console.error("Failed to load products for POS", err);
+      if (posProductsCacheKey) {
+        try {
+          const cached = localStorage.getItem(posProductsCacheKey);
+          if (cached) {
+            setProducts(JSON.parse(cached) as Product[]);
+            setScannedToast("Offline mode: loaded cached product catalog.");
+            setTimeout(() => setScannedToast(null), 3500);
+          }
+        } catch {
+          // Ignore corrupt cache
+        }
+      }
     }
   };
 
@@ -621,10 +680,79 @@ export const POSPage: React.FC = () => {
     };
 
     const queueOfflineBill = async () => {
-      await enqueueAction("CREATE_INVOICE", invoiceData);
+      const clientUuid = await enqueueAction("CREATE_INVOICE", invoiceData);
+
+      // Optimistically deduct stock locally so offline counter cannot oversell
+      const qtyByProductId = new Map<number, number>();
+      cart.forEach((item) => {
+        qtyByProductId.set(item.product.id, (qtyByProductId.get(item.product.id) || 0) + item.quantity);
+      });
+      setProducts((prev) => {
+        const updated = prev.map((p) => {
+          const sold = qtyByProductId.get(p.id);
+          return sold ? { ...p, current_stock: Math.max(0, Math.round((p.current_stock - sold) * 1000) / 1000) } : p;
+        });
+        if (posProductsCacheKey) {
+          try {
+            localStorage.setItem(posProductsCacheKey, JSON.stringify(updated));
+          } catch {
+            // Ignore quota errors
+          }
+        }
+        return updated;
+      });
+
+      // Build printable offline receipt so cashier can still print/share immediately
+      const offlineInvoice: Invoice = {
+        id: -Date.now(),
+        business_id: bizId || business?.id || 0,
+        invoice_number: `OFFLINE-${clientUuid.slice(-6).toUpperCase()}`,
+        customer_id: matchedCustomer?.id,
+        customer_name: customerName.trim() || "Walk-in Customer",
+        customer_phone: customerPhone.trim() || undefined,
+        subtotal,
+        discount_amount: overallDiscount + promoDiscount + loyaltyDiscount,
+        tax_amount: totalTax,
+        cgst_amount: totalTax / 2,
+        sgst_amount: totalTax / 2,
+        igst_amount: 0,
+        total_amount: grandTotal,
+        total_cost: cart.reduce((sum, item) => sum + (item.product.purchase_cost || 0) * item.quantity, 0),
+        paid_amount: paymentMethod === "CREDIT" ? parsedPaidNow : grandTotal,
+        credit_amount: paymentMethod === "CREDIT" ? creditDue : 0,
+        promo_code: appliedPromo?.code || undefined,
+        promo_discount_amount: promoDiscount,
+        loyalty_points_redeemed: loyaltyDiscount,
+        loyalty_discount_amount: loyaltyDiscount,
+        payment_method: paymentMethod,
+        payment_status: paymentMethod === "CREDIT" ? (parsedPaidNow > 0 ? "PARTIAL" : "UNPAID") : "PAID",
+        status: "COMPLETED",
+        notes: [combinedNotes, "Queued offline — pending cloud sync"].filter(Boolean).join(" • "),
+        created_at: new Date().toISOString(),
+        items: cart.map((item) => {
+          const lineNet = Math.max(0, item.unit_price * item.quantity - item.discount_amount);
+          const rate = showTax ? item.product.tax_rate_percent || 0 : 0;
+          const lineTax = (lineNet * rate) / 100;
+          return {
+            product_id: item.product.id,
+            product_name: item.product.name,
+            unit: item.product.unit,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+            unit_cost: item.product.purchase_cost || 0,
+            discount_amount: item.discount_amount,
+            tax_rate_percent: rate,
+            tax_amount: Math.round(lineTax * 100) / 100,
+            total_amount: Math.round((lineNet + lineTax) * 100) / 100,
+          };
+        }),
+      };
+
+      setCompletedInvoice(offlineInvoice);
+      setReceiptPhoneInput(customerPhone.trim());
       resetCurrentBill();
-      setScannedToast("Offline mode: invoice queued for automatic cloud sync.");
-      setTimeout(() => setScannedToast(null), 4000);
+      setScannedToast("Offline mode: bill saved locally & receipt ready. Will auto-sync when online.");
+      setTimeout(() => setScannedToast(null), 4500);
     };
 
     try {
