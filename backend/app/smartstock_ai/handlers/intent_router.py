@@ -99,7 +99,9 @@ def is_general_gpt_question(clean_query: str, normalized_query: str) -> bool:
         return True
 
     store_data_signals = [
-        "my profit", "this month", "last month", "previous month", "today", "this week",
+        "my profit", "my sales", "my stock", "my revenue", "my item", "my product", "my invoice",
+        "my top", "top-selling", "top selling", "best-selling", "best selling", "highest-selling", "top seller",
+        "this month", "last month", "previous month", "today", "this week",
         "why did profit", "why did my profit", "profit decrease", "profit drop",
         "low stock", "out of stock", "running out", "reorder", "prepare a purchase",
         "prepare purchase", "purchase draft", "draft po", "create po", "adjust stock",
@@ -113,6 +115,13 @@ def is_general_gpt_question(clean_query: str, normalized_query: str) -> bool:
         "ಖಾತಾ", "ಬಾಕಿ", "ಡ್ರಾಫ್ಟ್", "ಅನುಮೋದನೆ", "ಆಟೋಮೇಷನ್", "ಸರಬರಾಜುದಾರ", "ಎಚ್ಚರಿಕೆ", "ಬ್ಯಾಚ್",
         "मेरी दुकान", "इस महीने", "पिछले महीने", "आज", "कम स्टॉक", "खाता", "बकाया", "ड्राफ्ट",
     ]
+    is_personal_store_audit = any(
+        p in low
+        for p in [
+            "my ", "our ", "exact number", "time range", "date range",
+            "used to calculate", "how did you calculate", "records scanned",
+        ]
+    )
     if any(s in low for s in store_data_signals) or any(
         s in norm_low
         for s in [
@@ -121,12 +130,15 @@ def is_general_gpt_question(clean_query: str, normalized_query: str) -> bool:
             "khata due balance", "daily briefing", "expiring batch", "what if", "forecast",
         ]
     ):
-        is_conceptual = any(
-            c in low
-            for c in [
-                "what is ", "meaning of", "explain ", "define ", "how to reduce ",
-                "ಅಂದರೆ ಏನು", "ಎಂದರೆ ಏನು", "ವಿವರಿಸಿ", "ಕಡಿಮೆ ಮಾಡುವುದು ಹೇಗೆ", "क्या होता है", "कैसे कम",
-            ]
+        is_conceptual = (
+            not is_personal_store_audit
+            and any(
+                c in low
+                for c in [
+                    "what is ", "meaning of", "explain ", "define ", "how to reduce ",
+                    "ಅಂದರೆ ಏನು", "ಎಂದರೆ ಏನು", "ವಿವರಿಸಿ", "ಕಡಿಮೆ ಮಾಡುವುದು ಹೇಗೆ", "क्या होता है", "कैसे कम",
+                ]
+            )
         )
         if not is_conceptual:
             return False
@@ -134,9 +146,12 @@ def is_general_gpt_question(clean_query: str, normalized_query: str) -> bool:
     gpt_math_concept_signals = [
         "what is gross margin", "what is working capital", "what is fefo", "what is fifo",
         "what is gst", "composition scheme", "how to reduce expiry", "ಅಂದರೆ ಏನು", "ಎಂದರೆ ಏನು",
-        "ತಗೊಂಡು", "ಮಾರಿದರೆ", "calculate ", "how many %", "% gst", "% margin",
+        "ತಗೊಂಡು", "ಮಾರಿದರೆ", "how many %", "% gst", "% margin",
     ]
     if any(g in low for g in gpt_math_concept_signals):
+        return True
+
+    if "calculate " in low and not is_personal_store_audit:
         return True
 
     if re.match(r"^(?:calculate|calc|what is|=)?\s*[\d\s.+\-*/()]+[\?]?$", low.strip()) and any(op in low for op in "+-*/"):
@@ -189,8 +204,10 @@ def detect_compound_tasks(normalized_query: str, has_doc: bool, mode: str) -> Li
 
     has_top_seller_q = (
         any(k in q for k in [
-            "sold the most", "most sold", "top selling", "best selling", "highest selling",
-            "which product sold", "top seller", "most sale", "fastest selling",
+            "sold the most", "most sold", "most-sold", "top selling", "top-selling",
+            "best selling", "best-selling", "highest selling", "highest-selling",
+            "which product sold", "top seller", "top-seller", "most sale",
+            "fastest selling", "fastest-selling",
             "jasti sale", "jaasti sale", "ಹೆಚ್ಚು ಮಾರಾಟ", "ಜಾಸ್ತಿ ಮಾರಾಟ", "ಯಾವ ಪ್ರಾಡಕ್ಟ್",
         ])
         or (
@@ -375,7 +392,7 @@ def classify_intent(clean_query: str, normalized_query: str, prev_ctx: Dict[str,
             "financial_pnl", "profit_drop", "working_capital", "replenishment_po", "forecast", "khata", "briefing"
         ]
 
-    if prev_ctx.get("last_intent") and any(p in q for p in ["those", "them", "these", "it", "same", "more details", "break down", "drill down"]):
+    if prev_ctx.get("last_intent") and any(p in q for p in ["those", "them", "these", "it", "same", "more details", "break down", "drill down", "how did you calculate", "exact numbers", "time range", "date range", "show calculation"]):
         last = prev_ctx["last_intent"]
         if any(w in q for w in ["order", "po", "buy", "restock"]):
             return "AUTONOMOUS_REORDER_PO", ["replenishment_po"]

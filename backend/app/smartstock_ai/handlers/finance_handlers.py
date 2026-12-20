@@ -76,12 +76,21 @@ def handle_sales_summary(state: TurnState) -> None:
     pc = ss.get("product_comparison")
 
     has_top_seller_q = any(
-        k in norm_q_low
+        k in norm_q_low or k in clean_q_low
         for k in [
-            "sold the most", "most sold", "top selling", "best selling", "highest selling",
-            "which product", "top seller", "most sale", "fastest selling", "ಜಾಸ್ತಿ", "ಹೆಚ್ಚು", "ಯಾವ ಪ್ರಾಡಕ್ಟ್",
+            "sold the most", "most sold", "most-sold", "top selling", "top-selling",
+            "best selling", "best-selling", "highest selling", "highest-selling",
+            "which product", "top seller", "top-seller", "most sale", "fastest selling",
+            "fastest-selling", "ಜಾಸ್ತಿ", "ಹೆಚ್ಚು", "ಯಾವ ಪ್ರಾಡಕ್ಟ್",
         ]
     ) or any(w in clean_q_low for w in ["which product", "most", "top", "best", "jasti", "jaasti", "hechhu", "hechu", "ಯಾವ", "ಹೆಚ್ಚು", "ಜಾಸ್ತಿ"])
+    is_audit_explain = any(
+        k in clean_q_low
+        for k in [
+            "exact number", "time range", "date range", "how did you calculate",
+            "used to calculate", "show calculation", "formula", "records scanned", "explain the exact",
+        ]
+    )
 
     if pc:
         state.new_ctx["last_product_id"] = pc["product_id"]
@@ -143,7 +152,34 @@ def handle_sales_summary(state: TurnState) -> None:
         )
         state.follow_ups = [_L(eff_lang, "Is its stock enough for next week?", "ಮುಂದಿನ ವಾರಕ್ಕೆ ಇದರ ಸ್ಟಾಕ್ ಸಾಕಾಗುತ್ತದೆಯೇ?", "क्या इसका स्टॉक अगले हफ्ते के लिए काफी है?")]
     elif has_top_seller_q:
-        if period == "today" and top_today:
+        meta = ss.get("_meta") or {}
+        date_range = meta.get("date_range_used", f"{sel_info['start_date']} to {sel_info['end_date']}")
+        tz = meta.get("timezone", "IST (UTC+5:30)")
+        formula = meta.get("formula_used", "Net Sales = Gross Billings - Discounts - Partial Returns (COMPLETED invoices)")
+        active_list = top_today if (period == "today" and top_today) else top_overall
+        if is_audit_explain:
+            if active_list:
+                top0 = active_list[0]
+                u0 = top0.get("unit", "unit")
+                gp0 = float(top0.get("gross_profit", top0.get("profit", 0.0)) or 0.0)
+                runner_line = (
+                    f"\n- **Runner-Up (#2):** **{active_list[1]['product_name']}** — **{active_list[1]['units_sold']:g} {active_list[1].get('unit', 'unit')}** (**₹{active_list[1]['revenue']:,.2f}**)"
+                    if len(active_list) > 1
+                    else ""
+                )
+                state.reply_md = (
+                    f"Here is the exact calculation and time range used for your top-selling item in **{state.ctx.business.name}**:\n\n"
+                    f"- **Top-Selling Item (#1 by units sold):** **{top0['product_name']}** — **{top0['units_sold']:g} {u0}** sold, **₹{top0['revenue']:,.2f}** revenue, **₹{gp0:,.2f}** gross profit{runner_line}\n"
+                    f"- **Time Range Used:** `{date_range}` ({tz})\n"
+                    f"- **Records Scanned:** **{sel_info['invoices_count']}** `COMPLETED` invoice(s) totaling **₹{sel_info['net_sales']:,.2f}** in net sales (gross profit **₹{sel_info['gross_profit']:,.2f}**)\n"
+                    f"- **Ranking & Formula:** Ranked by `SUM(InvoiceItem.quantity)` across `COMPLETED` invoices · {formula}"
+                )
+            else:
+                state.reply_md = (
+                    f"No `COMPLETED` sales invoices were found for **{state.ctx.business.name}** in `{date_range}` ({tz}) "
+                    f"(**0** records scanned), so there is no top-selling item yet for this period."
+                )
+        elif period == "today" and top_today:
             t0 = top_today[0]
             t0_u = t0.get("unit", "unit")
             runner_up = f", followed by **{top_today[1]['product_name']}** ({top_today[1]['units_sold']:g} {top_today[1].get('unit', 'unit')})" if len(top_today) > 1 else ""
@@ -161,7 +197,7 @@ def handle_sales_summary(state: TurnState) -> None:
             today_extra_hi = f" आज की बिक्री में **{top_today[0]['product_name']}** ({top_today[0]['units_sold']:g}) सबसे आगे है।" if top_today else ""
             state.reply_md = _L(
                 eff_lang,
-                f"Your top-selling product over the recent period is **{o0['product_name']}** with **{o0['units_sold']:g} {o0_u}** sold (**₹{o0['revenue']:,.2f}**).{today_extra_en}",
+                f"Your top-selling product over the recent period (`{date_range}`) is **{o0['product_name']}** with **{o0['units_sold']:g} {o0_u}** sold (**₹{o0['revenue']:,.2f}**).{today_extra_en}",
                 f"ನಿಮ್ಮ ಅಂಗಡಿಯಲ್ಲಿ ಅತಿ ಹೆಚ್ಚು ಮಾರಾಟವಾದ ವಸ್ತು **{o0['product_name']}** (**{o0['units_sold']:g}** ಪ್ರಮಾಣ, **₹{o0['revenue']:,.2f}**).{today_extra_kn}",
                 f"हाल की अवधि में सबसे ज़्यादा बिकने वाला प्रोडक्ट **{o0['product_name']}** है (**{o0['units_sold']:g} {o0_u}**, **₹{o0['revenue']:,.2f}**)।{today_extra_hi}",
             )
