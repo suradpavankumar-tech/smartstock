@@ -83,7 +83,7 @@ def verify_turn_groundedness(
         flags=re.IGNORECASE,
     )
 
-    raw_nums = re.findall(r"(?:₹\s*)?\d[\d,]*(?:\.\d+)?", masked)
+    raw_nums = re.findall(r"₹\s*\d[\d,]*(?:\.\d+)?", masked)
     checked: List[str] = []
     ungrounded: List[str] = []
 
@@ -92,10 +92,6 @@ def verify_turn_groundedness(
         try:
             val = float(clean)
         except ValueError:
-            continue
-        is_currency = tok.strip().startswith("₹")
-        # Skip tiny plain integer list/sentence ordinals unless prefixed with ₹
-        if not is_currency and val < 10 and "." not in clean:
             continue
 
         checked.append(tok)

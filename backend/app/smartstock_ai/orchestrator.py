@@ -351,6 +351,7 @@ def run_ai_ultra_turn(
             "user_role": role,
             "is_hinglish": is_hinglish_query,
         },
+        intent=intent,
         on_text_chunk=on_text_chunk,
         cancel_event=cancel_event,
     )

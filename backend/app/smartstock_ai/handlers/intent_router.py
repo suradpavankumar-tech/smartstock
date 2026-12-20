@@ -469,6 +469,21 @@ def handle_conversational_help(state: TurnState) -> None:
 
 
 def handle_general_gpt_chat(state: TurnState) -> None:
+    try:
+        from app.smartstock_ai.tools.read_tools import tool_workspace_overview
+
+        ws = tool_workspace_overview(state.db, state.ctx)
+        if isinstance(ws, dict):
+            state.verified_dict["store_snapshot"] = {
+                "business_name": ws.get("business_name") or state.ctx.business.name,
+                "active_skus": ws.get("active_skus", 0),
+                "low_stock_skus": ws.get("low_stock_skus", 0),
+                "out_of_stock_skus": ws.get("out_of_stock_skus", 0),
+                "open_purchase_orders": ws.get("open_purchase_orders", 0),
+            }
+    except Exception:
+        pass
+
     state.reply_md, state.follow_ups = build_general_gpt_reply(
         query=state.clean_query,
         normalized_query=state.normalized_q,
