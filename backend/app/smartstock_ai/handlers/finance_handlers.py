@@ -214,15 +214,54 @@ def handle_sales_summary(state: TurnState) -> None:
         ]
     else:
         if period == "today":
-            top_note_en = f" Top item today: **{top_today[0]['product_name']}** ({top_today[0]['units_sold']:g} {top_today[0].get('unit', 'unit')})." if top_today else ""
-            top_note_kn = f" ಇಂದಿನ ಪ್ರಮುಖ ಮಾರಾಟ: **{top_today[0]['product_name']}** (**{top_today[0]['units_sold']:g}** ಪ್ರಮಾಣ)." if top_today else ""
-            top_note_hi = f" आज का मुख्य प्रोडक्ट: **{top_today[0]['product_name']}** ({top_today[0]['units_sold']:g})।" if top_today else ""
-            state.reply_md = _L(
-                eff_lang,
-                f"Today (`{t_info['date']}`), **{state.ctx.business.name}** recorded **₹{t_info['net_sales']:,.2f}** in net sales across **{t_info['invoices_count']}** bill(s) (yesterday: ₹{y_info['net_sales']:,.2f}).{top_note_en}",
-                f"ಇಂದು (`{t_info['date']}`) ನಿಮ್ಮ **{state.ctx.business.name}** ಅಂಗಡಿಯಲ್ಲಿ **{t_info['invoices_count']}** ಬಿಲ್‌ಗಳಿಂದ ಒಟ್ಟು **₹{t_info['net_sales']:,.2f}** ಮಾರಾಟವಾಗಿದೆ (ನಿನ್ನೆ ₹{y_info['net_sales']:,.2f}).{top_note_kn}",
-                f"आज (`{t_info['date']}`) **{state.ctx.business.name}** में **{t_info['invoices_count']}** बिल से कुल **₹{t_info['net_sales']:,.2f}** की बिक्री हुई (कल ₹{y_info['net_sales']:,.2f})।{top_note_hi}",
+            asks_focus = any(
+                k in clean_q_low
+                for k in ["focus on", "what should i do", "summarize", "zero sales", "no sales", "priority", "priorities", "next step"]
             )
+            if t_info["invoices_count"] == 0 and asks_focus:
+                low_stock_cnt = 0
+                oos_cnt = 0
+                open_po_cnt = 0
+                try:
+                    from app.smartstock_ai.tools.read_tools import tool_workspace_overview
+
+                    ws = tool_workspace_overview(db, state.ctx)
+                    low_stock_cnt = int(ws.get("low_stock_skus", 0) or 0)
+                    oos_cnt = int(ws.get("out_of_stock_skus", 0) or 0)
+                    open_po_cnt = int(ws.get("open_purchase_orders", 0) or 0)
+                    state.verified_dict["workspace_focus_snapshot"] = {
+                        "low_stock_skus": low_stock_cnt,
+                        "out_of_stock_skus": oos_cnt,
+                        "open_purchase_orders": open_po_cnt,
+                    }
+                except Exception:
+                    pass
+                yest_top = ss.get("yesterday_top_by_qty") or []
+                yest_top_str = (
+                    f"**{yest_top[0]['product_name']}** ({yest_top[0]['units_sold']:g} {yest_top[0].get('unit', 'unit')})"
+                    if yest_top
+                    else "your fast-moving daily essentials"
+                )
+                state.reply_md = (
+                    f"Today (`{t_info['date']}`), **{state.ctx.business.name}** has **₹0.00** in sales across **0** bills "
+                    f"(yesterday: **₹{y_info['net_sales']:,.2f}** across **{y_info['invoices_count']}** bill(s)). "
+                    f"Here is what to focus on right now:\n\n"
+                    f"1. **Restock & Shelf Readiness:** You currently have **{oos_cnt}** out-of-stock and **{low_stock_cnt}** low-stock SKU(s) "
+                    f"(**{open_po_cnt}** open POs)—replenish critical items before peak footfall.\n"
+                    f"2. **Drive Walk-In & WhatsApp Orders:** Promote yesterday's top mover ({yest_top_str}) with a quick morning WhatsApp broadcast to regular customers.\n"
+                    f"3. **Collect Pending Khata Dues:** Use the quiet window to follow up on overdue customer credit balances and improve today's cash flow.\n"
+                    f"4. **Clear Ageing / Expiring Stock:** Review near-expiry batches under **Stock Ageing** and run a quick combo or bundle offer at the POS counter."
+                )
+            else:
+                top_note_en = f" Top item today: **{top_today[0]['product_name']}** ({top_today[0]['units_sold']:g} {top_today[0].get('unit', 'unit')})." if top_today else ""
+                top_note_kn = f" ಇಂದಿನ ಪ್ರಮುಖ ಮಾರಾಟ: **{top_today[0]['product_name']}** (**{top_today[0]['units_sold']:g}** ಪ್ರಮಾಣ)." if top_today else ""
+                top_note_hi = f" आज का मुख्य प्रोडक्ट: **{top_today[0]['product_name']}** ({top_today[0]['units_sold']:g})।" if top_today else ""
+                state.reply_md = _L(
+                    eff_lang,
+                    f"Today (`{t_info['date']}`), **{state.ctx.business.name}** recorded **₹{t_info['net_sales']:,.2f}** in net sales across **{t_info['invoices_count']}** bill(s) (yesterday: ₹{y_info['net_sales']:,.2f}).{top_note_en}",
+                    f"ಇಂದು (`{t_info['date']}`) ನಿಮ್ಮ **{state.ctx.business.name}** ಅಂಗಡಿಯಲ್ಲಿ **{t_info['invoices_count']}** ಬಿಲ್‌ಗಳಿಂದ ಒಟ್ಟು **₹{t_info['net_sales']:,.2f}** ಮಾರಾಟವಾಗಿದೆ (ನಿನ್ನೆ ₹{y_info['net_sales']:,.2f}).{top_note_kn}",
+                    f"आज (`{t_info['date']}`) **{state.ctx.business.name}** में **{t_info['invoices_count']}** बिल से कुल **₹{t_info['net_sales']:,.2f}** की बिक्री हुई (कल ₹{y_info['net_sales']:,.2f})।{top_note_hi}",
+                )
         elif period == "yesterday":
             state.reply_md = _L(
                 eff_lang,
