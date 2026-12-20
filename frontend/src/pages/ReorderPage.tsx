@@ -21,7 +21,6 @@ import {
   MessageCircle,
   ExternalLink,
   Search,
-  ShieldCheck,
 } from "lucide-react";
 
 interface ReorderPageProps {
@@ -137,13 +136,11 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
     fetchRecommendationsAndSuppliers();
   }, []);
 
-  // Telemetry stats across full catalog
+  // Summary stats across catalog
   const stats = useMemo(() => {
     let needsReorderCount = 0;
     let criticalCount = 0;
     let highCount = 0;
-    let mediumCount = 0;
-    let lowCount = 0;
     let healthyCount = 0;
     let totalReplenishCost = 0;
     let totalInboundStock = 0;
@@ -160,9 +157,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
       }
       if (r.urgency_level === "CRITICAL") criticalCount += 1;
       else if (r.urgency_level === "HIGH") highCount += 1;
-      else if (r.urgency_level === "MEDIUM") mediumCount += 1;
-      else if (r.urgency_level === "LOW") lowCount += 1;
-      else healthyCount += 1;
+      else if (r.urgency_level === "HEALTHY") healthyCount += 1;
     });
 
     return {
@@ -171,8 +166,6 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
       criticalCount,
       highCount,
       urgentCount: criticalCount + highCount,
-      mediumCount,
-      lowCount,
       healthyCount,
       totalReplenishCost,
       totalInboundStock,
@@ -348,13 +341,13 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                   {t("navReorder")}
                 </span>
                 <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.12] text-[#A1AEBB] tabular-nums">
-                  {filtered.length} {filtered.length === 1 ? "SKU" : "SKUs"}
+                  {filtered.length} {isKn ? "ವಸ್ತುಗಳು" : filtered.length === 1 ? "item" : "items"}
                 </span>
               </div>
               <p className="text-[11.5px] text-[#A1AEBB] mt-0.5">
                 {isKn
-                  ? "ಸರಬರಾಜು ಅವಧಿ (Lead Time), ದೈನಂದಿನ ಮಾರಾಟ ವೇಗ ಮತ್ತು ಸೇಫ್ಟಿ ಸ್ಟಾಕ್ ಆಧಾರಿತ ಮರು-ಆರ್ಡರ್ ಶಿಫಾರಸುಗಳು"
-                  : "Dynamic reorder points from supplier lead times, sales velocity, incoming POs & safety buffers"}
+                  ? "ದೈನಂದಿನ ಮಾರಾಟ, ವಿತರಣಾ ಅವಧಿ ಮತ್ತು ಬರುತ್ತಿರುವ ಸ್ಟಾಕ್ ಆಧಾರಿತ ಆರ್ಡರ್ ಶಿಫಾರಸುಗಳು"
+                  : "Suggested orders based on daily sales, supplier delivery time, and incoming stock"}
               </p>
             </div>
           </div>
@@ -377,7 +370,14 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
               className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-45"
             >
               <FilePlus className="w-4 h-4" />
-              <span>Review &amp; Create PO ({selectedIds.length})</span>
+              <span>
+                {isKn ? `PO ರಚಿಸಿ (${selectedIds.length})` : `Create PO (${selectedIds.length})`}
+              </span>
+              {selectedIds.length > 0 && (
+                <span className="hidden sm:inline font-mono text-[11px] opacity-90">
+                  · {formatMoney(totalSelectedCost)}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -410,7 +410,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                   onClick={() => onNavigateTab("purchases")}
                   className="liquid-btn-primary px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5"
                 >
-                  <span>View in Purchases</span>
+                  <span>{isKn ? "ಖರೀದಿಗಳಲ್ಲಿ ನೋಡಿ" : "View in Purchases"}</span>
                   <ExternalLink className="w-3 h-3" />
                 </button>
               )}
@@ -426,13 +426,13 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
           </div>
         )}
 
-        {/* 2. Cardless Architectural 4-Column KPI Telemetry Strip */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
-          {/* Col 1: Items Needing Reorder */}
-          <div className="px-4 sm:px-5 py-4 flex flex-col justify-between min-w-0">
+        {/* 2. Calm 3-Number Summary Strip */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          {/* Col 1: Needs Reorder */}
+          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate min-w-0">
-                {isKn ? "ಮರು-ಆರ್ಡರ್ ಬೇಕಾದ ವಸ್ತುಗಳು" : "Items Needing Reorder"}
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate">
+                {isKn ? "ಮರು-ಆರ್ಡರ್ ಬೇಕು" : "Needs Reorder"}
               </span>
               {stats.urgentCount > 0 ? (
                 <button
@@ -443,226 +443,76 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                   }}
                   className="text-[11px] font-semibold text-[#FB7185] hover:underline whitespace-nowrap shrink-0"
                 >
-                  {stats.urgentCount} urgent →
+                  {stats.urgentCount} {isKn ? "ತುರ್ತು →" : "urgent →"}
                 </button>
               ) : (
                 <span className="text-[11px] font-semibold text-[#6EE7B7] whitespace-nowrap shrink-0">
-                  All Buffered
+                  {isKn ? "ಎಲ್ಲಾ ಸ್ಟಾಕ್ ಇದೆ" : "All stocked"}
                 </span>
               )}
             </div>
             <div
-              className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-2 ${
+              className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums mt-1.5 ${
                 stats.needsReorderCount > 0 ? "text-[#FBBF24]" : "text-[#6EE7B7]"
               }`}
             >
               {stats.needsReorderCount}{" "}
               <span className="text-xs font-medium text-[#A1AEBB]">
-                {stats.needsReorderCount === 1 ? "SKU" : "SKUs"}
+                {isKn ? "ವಸ್ತುಗಳು" : stats.needsReorderCount === 1 ? "item" : "items"}
               </span>
             </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Critical: {stats.criticalCount}</span>
-              <span>High Risk: {stats.highCount}</span>
+            <div className="mt-2 text-[11px] text-[#A1AEBB] tabular-nums">
+              {isKn
+                ? `ತುರ್ತು: ${stats.criticalCount} · ಹೆಚ್ಚಿನ ಆದ್ಯತೆ: ${stats.highCount}`
+                : `Critical: ${stats.criticalCount} · High: ${stats.highCount}`}
             </div>
           </div>
 
-          {/* Col 2: Replenishment Capital */}
-          <div className="px-4 sm:px-5 py-4 flex flex-col justify-between min-w-0">
+          {/* Col 2: Est. Order Cost */}
+          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate min-w-0">
-                {isKn ? "ಮರುಪೂರಣ ಬಂಡವಾಳ" : "Replenishment Capital"}
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate">
+                {isKn ? "ಅಂದಾಜು ಆರ್ಡರ್ ವೆಚ್ಚ" : "Est. Order Cost"}
               </span>
               <span className="text-[11px] font-medium text-[#6EE7B7] whitespace-nowrap shrink-0 tabular-nums">
-                {selectedIds.length} queued
+                {selectedIds.length} {isKn ? "ಆಯ್ಕೆ" : "selected"}
               </span>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {formatMoney(stats.totalReplenishCost)}
+            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-1.5">
+              {formatMoney(selectedIds.length > 0 ? totalSelectedCost : stats.totalReplenishCost)}
             </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#A1AEBB] tabular-nums">
-              <span className="truncate">Selected: {formatMoney(totalSelectedCost)}</span>
-              <span className="whitespace-nowrap">Est. PO Value</span>
+            <div className="mt-2 text-[11px] text-[#A1AEBB] tabular-nums truncate">
+              {isKn
+                ? `ಒಟ್ಟು ಶಿಫಾರಸು: ${formatMoney(stats.totalReplenishCost)}`
+                : `All recommended: ${formatMoney(stats.totalReplenishCost)}`}
             </div>
           </div>
 
-          {/* Col 3: Inbound PO Stock */}
-          <div className="px-4 sm:px-5 py-4 flex flex-col justify-between min-w-0">
+          {/* Col 3: Incoming Stock */}
+          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate min-w-0">
-                {isKn ? "ಬರುತ್ತಿರುವ PO ದಾಸ್ತಾನು" : "Inbound PO Stock"}
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate">
+                {isKn ? "ಬರುತ್ತಿರುವ ಸ್ಟಾಕ್" : "Incoming Stock"}
               </span>
-              <span className="text-[11px] font-medium text-[#7DD3FC] whitespace-nowrap shrink-0">
-                In Transit
+              <span className="text-[11px] font-medium text-[#7DD3FC] whitespace-nowrap shrink-0 tabular-nums">
+                {stats.inboundSkuCount} {isKn ? "PO ನಲ್ಲಿ" : "on open POs"}
               </span>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#7DD3FC] tracking-tight tabular-nums mt-2">
+            <div className="text-2xl sm:text-[28px] font-extrabold text-[#7DD3FC] tracking-tight tabular-nums mt-1.5">
               {Number(stats.totalInboundStock.toFixed(1))}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">units</span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>{stats.inboundSkuCount} active SKUs ordered</span>
-            </div>
-          </div>
-
-          {/* Col 4: Catalogue Coverage */}
-          <div className="px-4 sm:px-5 py-4 flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] truncate min-w-0">
-                {isKn ? "ಕ್ಯಾಟಲಾಗ್ ವ್ಯಾಪ್ತಿ" : "Catalogue Coverage"}
-              </span>
-              <span className="text-[11px] font-medium text-[#6EE7B7] tabular-nums whitespace-nowrap shrink-0">
-                {stats.healthyCount} healthy
+              <span className="text-xs font-medium text-[#A1AEBB]">
+                {isKn ? "ಘಟಕಗಳು" : "units"}
               </span>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {stats.totalSkus}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">SKUs</span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Watch buffer: {stats.mediumCount + stats.lowCount}</span>
-              <span>100% monitored</span>
+            <div className="mt-2 text-[11px] text-[#A1AEBB] tabular-nums">
+              {isKn
+                ? `${stats.healthyCount} ಆರೋಗ್ಯಕರ · ಒಟ್ಟು ${stats.totalSkus} ವಸ್ತುಗಳು`
+                : `${stats.healthyCount} healthy · ${stats.totalSkus} total items`}
             </div>
           </div>
         </div>
 
-        {/* 3. Interactive Buffer Urgency Spectrum Bar */}
-        {stats.totalSkus > 0 && (
-          <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] bg-[#080B10]/20">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB]">
-                Buffer Risk Spectrum (Click Tier to Filter)
-              </span>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#A1AEBB] tabular-nums">
-                {(
-                  [
-                    {
-                      key: "CRITICAL" as UrgencyTier,
-                      label: "Critical",
-                      count: stats.criticalCount,
-                      dot: "bg-[#FB7185]",
-                    },
-                    {
-                      key: "HIGH" as UrgencyTier,
-                      label: "High",
-                      count: stats.highCount,
-                      dot: "bg-[#FBBF24]",
-                    },
-                    {
-                      key: "MEDIUM" as UrgencyTier,
-                      label: "Medium",
-                      count: stats.mediumCount,
-                      dot: "bg-[#7DD3FC]",
-                    },
-                    {
-                      key: "LOW" as UrgencyTier,
-                      label: "Low",
-                      count: stats.lowCount,
-                      dot: "bg-[#A78BFA]",
-                    },
-                    {
-                      key: "HEALTHY" as UrgencyTier,
-                      label: "Healthy",
-                      count: stats.healthyCount,
-                      dot: "bg-[#6EE7B7]",
-                    },
-                  ] as const
-                )
-                  .filter((seg) => seg.count > 0)
-                  .map((seg) => {
-                    const pct = Math.round((seg.count / stats.totalSkus) * 100);
-                    return (
-                      <button
-                        key={seg.key}
-                        type="button"
-                        onClick={() => {
-                          if (seg.key === "HEALTHY" || seg.key === "LOW") {
-                            setActiveTab("ALL_INVENTORY");
-                          }
-                          setUrgencyFilter(urgencyFilter === seg.key ? "ALL" : seg.key);
-                        }}
-                        className={`inline-flex items-center gap-1.5 transition-opacity hover:opacity-100 ${
-                          urgencyFilter !== "ALL" && urgencyFilter !== seg.key
-                            ? "opacity-45"
-                            : "opacity-100"
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${seg.dot}`} />
-                        <span className="text-[#F8FAFC]/90 font-medium">{seg.label}</span>
-                        <span className="font-mono text-[#A1AEBB]">
-                          {seg.count} ({pct}%)
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-0.5">
-              {stats.criticalCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("NEEDS_REORDER");
-                    setUrgencyFilter(urgencyFilter === "CRITICAL" ? "ALL" : "CRITICAL");
-                  }}
-                  style={{ width: `${(stats.criticalCount / stats.totalSkus) * 100}%` }}
-                  title={`Critical: ${stats.criticalCount} SKU(s)`}
-                  className="h-full bg-[#FB7185] transition-all duration-500"
-                />
-              )}
-              {stats.highCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("NEEDS_REORDER");
-                    setUrgencyFilter(urgencyFilter === "HIGH" ? "ALL" : "HIGH");
-                  }}
-                  style={{ width: `${(stats.highCount / stats.totalSkus) * 100}%` }}
-                  title={`High Risk: ${stats.highCount} SKU(s)`}
-                  className="h-full bg-[#FBBF24] transition-all duration-500"
-                />
-              )}
-              {stats.mediumCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setUrgencyFilter(urgencyFilter === "MEDIUM" ? "ALL" : "MEDIUM")
-                  }
-                  style={{ width: `${(stats.mediumCount / stats.totalSkus) * 100}%` }}
-                  title={`Medium: ${stats.mediumCount} SKU(s)`}
-                  className="h-full bg-[#7DD3FC] transition-all duration-500"
-                />
-              )}
-              {stats.lowCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("ALL_INVENTORY");
-                    setUrgencyFilter(urgencyFilter === "LOW" ? "ALL" : "LOW");
-                  }}
-                  style={{ width: `${(stats.lowCount / stats.totalSkus) * 100}%` }}
-                  title={`Low Risk: ${stats.lowCount} SKU(s)`}
-                  className="h-full bg-[#A78BFA] transition-all duration-500"
-                />
-              )}
-              {stats.healthyCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("ALL_INVENTORY");
-                    setUrgencyFilter(urgencyFilter === "HEALTHY" ? "ALL" : "HEALTHY");
-                  }}
-                  style={{ width: `${(stats.healthyCount / stats.totalSkus) * 100}%` }}
-                  title={`Healthy: ${stats.healthyCount} SKU(s)`}
-                  className="h-full bg-[#6EE7B7] transition-all duration-500"
-                />
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* 4. Integrated Search, Underline View Tabs & Urgency Dropdown */}
+        {/* 3. Integrated Search, Clean Tabs & Urgency Dropdown */}
         <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="relative flex-1 lg:max-w-md">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#A1AEBB]" />
@@ -671,7 +521,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
               placeholder={
                 isKn
                   ? "ವಸ್ತು, SKU ಅಥವಾ ವಿತರಕರ ಹೆಸರು ಹುಡುಕಿ..."
-                  : "Search SKU, product name, supplier or reorder reason..."
+                  : "Search product, SKU, or supplier..."
               }
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -701,7 +551,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                     : "text-[#A1AEBB] hover:text-[#F8FAFC]"
                 }`}
               >
-                Action Required
+                {isKn ? "ಆರ್ಡರ್ ಬೇಕು" : "Needs Order"}
                 <span className="ml-1 text-[10.5px] font-mono text-[#A1AEBB] tabular-nums">
                   ({stats.needsReorderCount})
                 </span>
@@ -719,7 +569,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                     : "text-[#A1AEBB] hover:text-[#F8FAFC]"
                 }`}
               >
-                All Buffer Monitor
+                {isKn ? "ಎಲ್ಲಾ ವಸ್ತುಗಳು" : "All Products"}
                 <span className="ml-1 text-[10.5px] font-mono text-[#A1AEBB] tabular-nums">
                   ({stats.totalSkus})
                 </span>
@@ -739,22 +589,22 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                 className="px-3 py-1.5 bg-[#080B10]/80 border border-white/[0.12] rounded-xl text-xs font-medium text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
               >
                 <option value="ALL" className="bg-[#111722] text-[#F8FAFC]">
-                  All Urgencies ({tabItems.length})
+                  {isKn ? `ಎಲ್ಲಾ ಆದ್ಯತೆಗಳು (${tabItems.length})` : `All Urgencies (${tabItems.length})`}
                 </option>
                 <option value="CRITICAL" className="bg-[#111722] text-[#F8FAFC]">
-                  Critical Immediate
+                  {isKn ? "ತಕ್ಷಣ ಆರ್ಡರ್ (ತುರ್ತು)" : "Order Now (Critical)"}
                 </option>
                 <option value="HIGH" className="bg-[#111722] text-[#F8FAFC]">
-                  High Risk
+                  {isKn ? "ಹೆಚ್ಚಿನ ಆದ್ಯತೆ" : "High Priority"}
                 </option>
                 <option value="MEDIUM" className="bg-[#111722] text-[#F8FAFC]">
-                  Medium Buffer
+                  {isKn ? "ಶೀಘ್ರದಲ್ಲೇ ಗಮನಿಸಿ" : "Watch Soon"}
                 </option>
                 <option value="LOW" className="bg-[#111722] text-[#F8FAFC]">
-                  Low Priority
+                  {isKn ? "ಕಡಿಮೆ ಆದ್ಯತೆ" : "Low Priority"}
                 </option>
                 <option value="HEALTHY" className="bg-[#111722] text-[#F8FAFC]">
-                  Healthy Stock
+                  {isKn ? "ಸಾಕಷ್ಟು ಸ್ಟಾಕ್ ಇದೆ" : "Healthy Stock"}
                 </option>
               </select>
             </div>
@@ -792,13 +642,21 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
               </div>
               <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight">
                 {activeTab === "NEEDS_REORDER" && urgencyFilter === "ALL" && !searchTerm
-                  ? "All Inventory Buffers Healthy"
-                  : "No Matching Stock Items"}
+                  ? isKn
+                    ? "ಎಲ್ಲಾ ಸ್ಟಾಕ್ ಮಟ್ಟಗಳು ಸರಿಯಾಗಿವೆ"
+                    : "All Stock Levels Healthy"
+                  : isKn
+                  ? "ಯಾವುದೇ ವಸ್ತುಗಳು ಕಂಡುಬಂದಿಲ್ಲ"
+                  : "No Matching Products"}
               </h3>
               <p className="text-xs text-[#A1AEBB] max-w-md mt-1.5 mb-5 leading-relaxed">
                 {activeTab === "NEEDS_REORDER" && urgencyFilter === "ALL" && !searchTerm
-                  ? "Every tracked product is above its reorder point with healthy safety runway. Switch to All Buffer Monitor to review proactive buffer levels."
-                  : "Adjust your search term, buffer monitor tab, or urgency filter to view other items."}
+                  ? isKn
+                    ? "ಎಲ್ಲಾ ವಸ್ತುಗಳು ಕನಿಷ್ಠ ಸ್ಟಾಕ್ ಮಟ್ಟಕ್ಕಿಂತ ಹೆಚ್ಚಿವೆ. ಎಲ್ಲಾ ವಸ್ತುಗಳನ್ನು ಪರಿಶೀಲಿಸಲು ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ."
+                    : "Every tracked product is above its minimum stock level. Switch to All Products to check full stock status."
+                  : isKn
+                  ? "ಬೇರೆ ವಸ್ತುಗಳನ್ನು ನೋಡಲು ಹುಡುಕಾಟ ಅಥವಾ ಫಿಲ್ಟರ್ ಬದಲಾಯಿಸಿ."
+                  : "Try clearing your search or changing the urgency filter."}
               </p>
               <div className="flex items-center gap-2.5">
                 {hasActiveFilters && (
@@ -807,7 +665,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                     onClick={clearFilters}
                     className="liquid-btn-secondary px-3.5 py-2 rounded-xl text-xs font-semibold"
                   >
-                    Reset Filters
+                    {isKn ? "ಫಿಲ್ಟರ್ ತೆರವುಗೊಳಿಸಿ" : "Reset Filters"}
                   </button>
                 )}
                 {activeTab === "NEEDS_REORDER" && (
@@ -819,7 +677,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                     }}
                     className="liquid-btn-primary px-4 py-2 rounded-xl text-xs font-bold"
                   >
-                    View All Buffer Monitor
+                    {isKn ? "ಎಲ್ಲಾ ವಸ್ತುಗಳನ್ನು ನೋಡಿ" : "View All Products"}
                   </button>
                 )}
               </div>
@@ -880,7 +738,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                       <div className="grid grid-cols-2 gap-2 text-xs bg-white/[0.02] p-2.5 rounded-xl border border-white/[0.06] font-mono tabular-nums">
                         <div>
                           <span className="text-[10px] font-sans text-[#A1AEBB] uppercase tracking-wider block">
-                            Stock / Runway
+                            {isKn ? "ಸ್ಟಾಕ್ / ಬಾಕಿ ದಿನಗಳು" : "Stock / Days Left"}
                           </span>
                           <span className="text-[#F8FAFC] font-bold">
                             {Number(Number(r.current_stock ?? 0).toFixed(1))} {r.unit}
@@ -893,14 +751,18 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                             }`}
                           >
                             {r.stockout_risk_days != null && r.stockout_risk_days < 900
-                              ? `~${Number(r.stockout_risk_days).toFixed(1)}d runway`
-                              : "Healthy buffer"}
+                              ? isKn
+                                ? `~${Number(r.stockout_risk_days).toFixed(1)} ದಿನ ಬಾಕಿ`
+                                : `~${Number(r.stockout_risk_days).toFixed(1)}d left`
+                              : isKn
+                              ? "ಸಾಕಷ್ಟು ಸ್ಟಾಕ್"
+                              : "Well stocked"}
                           </span>
                         </div>
 
                         <div className="text-right">
                           <span className="text-[10px] font-sans text-[#A1AEBB] uppercase tracking-wider block">
-                            Recommended
+                            {isKn ? "ಆರ್ಡರ್ ಪ್ರಮಾಣ" : "Suggested Order"}
                           </span>
                           <span className="text-[#6EE7B7] font-bold">
                             +{Number(Number(qty ?? 0).toFixed(1))} {r.unit}
@@ -913,7 +775,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
 
                       <div className="flex items-center justify-between pt-1">
                         <span className="text-[11px] text-[#A1AEBB] font-mono">
-                          ROP: {Number(r.reorder_point ?? 0).toFixed(1)}
+                          {isKn ? "ಕನಿಷ್ಠ:" : "Min:"} {Number(r.reorder_point ?? 0).toFixed(1)}
                         </span>
 
                         <button
@@ -925,7 +787,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                               : "liquid-btn-secondary text-[#6EE7B7]"
                           }`}
                         >
-                          <span>Quick Order</span>
+                          <span>{isKn ? "ಆರ್ಡರ್ ಮಾಡಿ" : "Order"}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -948,12 +810,12 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                         className="rounded border-white/25 bg-[#080B10] text-[#5EEAD4] focus:ring-[#5EEAD4] cursor-pointer"
                       />
                     </th>
-                    <th className="px-2.5 py-3">Product &amp; Rationale</th>
-                    <th className="px-2.5 py-3 whitespace-nowrap">Urgency</th>
-                    <th className="px-2.5 py-3 text-right whitespace-nowrap">Stock &amp; ROP</th>
-                    <th className="px-2.5 py-3 text-right whitespace-nowrap">Burn &amp; Runway</th>
-                    <th className="px-2.5 py-3 text-right whitespace-nowrap">Order Qty &amp; Cost</th>
-                    <th className="px-3 sm:px-5 py-3 text-right whitespace-nowrap">Action</th>
+                    <th className="px-2.5 py-3">{isKn ? "ವಸ್ತು ಮತ್ತು ವಿತರಕರು" : "Product & Supplier"}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{isKn ? "ಆದ್ಯತೆ" : "Urgency"}</th>
+                    <th className="px-2.5 py-3 text-right whitespace-nowrap">{isKn ? "ಸ್ಟಾಕ್ ಮತ್ತು ಕನಿಷ್ಠ" : "Stock & Min"}</th>
+                    <th className="px-2.5 py-3 text-right whitespace-nowrap">{isKn ? "ದೈನಂದಿನ ಮಾರಾಟ" : "Daily Sales"}</th>
+                    <th className="px-2.5 py-3 text-right whitespace-nowrap">{isKn ? "ಆರ್ಡರ್ ಪ್ರಮಾಣ ಮತ್ತು ವೆಚ್ಚ" : "Order Qty & Cost"}</th>
+                    <th className="px-3 sm:px-5 py-3 text-right whitespace-nowrap">{isKn ? "ಕ್ರಿಯೆ" : "Action"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -1022,7 +884,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                             )}
                           </div>
                           <div className="text-[10.5px] text-[#A1AEBB] mt-0.5">
-                            ROP: {Number(r.reorder_point ?? 0).toFixed(1)} · Lead {r.supplier_lead_time_days ?? 0}d
+                            {isKn ? "ಕನಿಷ್ಠ:" : "Min:"} {Number(r.reorder_point ?? 0).toFixed(1)} · {isKn ? "ವಿತರಣೆ" : "Delivery"} {r.supplier_lead_time_days ?? 0}d
                           </div>
                         </td>
 
@@ -1040,8 +902,12 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                             }`}
                           >
                             {r.stockout_risk_days != null && r.stockout_risk_days < 900
-                              ? `~${Number(r.stockout_risk_days).toFixed(1)}d runway`
-                              : "Healthy buffer"}
+                              ? isKn
+                                ? `~${Number(r.stockout_risk_days).toFixed(1)} ದಿನ ಬಾಕಿ`
+                                : `~${Number(r.stockout_risk_days).toFixed(1)}d left`
+                              : isKn
+                              ? "ಸಾಕಷ್ಟು ಸ್ಟಾಕ್"
+                              : "Well stocked"}
                           </div>
                         </td>
 
@@ -1065,7 +931,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                                 : "liquid-btn-secondary text-[#6EE7B7]"
                             }`}
                           >
-                            <span>Quick Order</span>
+                            <span>{isKn ? "ಆರ್ಡರ್" : "Order"}</span>
                             <ArrowRight className="w-3 h-3" />
                           </button>
                         </td>
@@ -1091,9 +957,13 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                     <FilePlus className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-[#F8FAFC]">Generate Purchase Order</h3>
+                    <h3 className="text-sm font-bold text-[#F8FAFC]">
+                      {isKn ? "ಖರೀದಿ ಆರ್ಡರ್ ರಚಿಸಿ" : "Create Purchase Order"}
+                    </h3>
                     <p className="text-[11px] text-[#A1AEBB] mt-0.5">
-                      Fine-tune suggested order quantities and issue directly to your supplier.
+                      {isKn
+                        ? "ಆರ್ಡರ್ ಪ್ರಮಾಣವನ್ನು ಸರಿಹೊಂದಿಸಿ ಮತ್ತು ನಿಮ್ಮ ವಿತರಕರಿಗೆ ಕಳುಹಿಸಿ."
+                        : "Adjust quantities if needed and send directly to your supplier."}
                     </p>
                   </div>
                 </div>
@@ -1235,7 +1105,9 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[#5EEAD4]/[0.08] border border-[#5EEAD4]/25 flex items-center justify-between tabular-nums">
-                  <span className="font-semibold text-[#F8FAFC]">Total Estimated PO Capital</span>
+                  <span className="font-semibold text-[#F8FAFC]">
+                    {isKn ? "ಒಟ್ಟು ಅಂದಾಜು ವೆಚ್ಚ" : "Total Estimated Cost"}
+                  </span>
                   <span className="text-base font-mono font-extrabold text-[#6EE7B7]">
                     {formatMoney(totalSelectedCost)}
                   </span>
@@ -1248,7 +1120,7 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                   onClick={() => setIsModalOpen(false)}
                   className="liquid-btn-secondary px-4 py-2 rounded-xl text-xs font-semibold"
                 >
-                  Cancel
+                  {isKn ? "ರದ್ದುಮಾಡಿ" : "Cancel"}
                 </button>
                 <button
                   type="button"
@@ -1257,7 +1129,15 @@ export const ReorderPage: React.FC<ReorderPageProps> = ({ onNavigateTab }) => {
                   className="liquid-btn-primary px-5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <FilePlus className="w-4 h-4" />
-                  <span>{converting ? "Issuing PO..." : "Confirm & Issue PO"}</span>
+                  <span>
+                    {converting
+                      ? isKn
+                        ? "ರಚಿಸಲಾಗುತ್ತಿದೆ..."
+                        : "Creating PO..."
+                      : isKn
+                      ? "ದೃಢೀಕರಿಸಿ ಮತ್ತು PO ರಚಿಸಿ"
+                      : "Confirm & Create PO"}
+                  </span>
                 </button>
               </div>
             </div>
