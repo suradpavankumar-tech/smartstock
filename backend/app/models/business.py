@@ -1,5 +1,6 @@
 import enum
 from datetime import datetime
+from app.utils_time import utc_now
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Enum, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -34,8 +35,8 @@ class Business(Base):
     tax_mode = Column(Enum(TaxModeEnum), default=TaxModeEnum.REGULAR_GST, nullable=False)
     upi_vpa = Column(String(100), nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     # Relationships
     memberships = relationship("BusinessMembership", back_populates="business", cascade="all, delete-orphan")
@@ -60,7 +61,7 @@ class BusinessMembership(Base):
     business_id = Column(Integer, ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
     role = Column(Enum(RoleEnum), default=RoleEnum.CASHIER, nullable=False)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     user = relationship("User", back_populates="memberships")
     business = relationship("Business", back_populates="memberships")
@@ -87,8 +88,8 @@ class StaffInvitation(Base):
     accepted_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     accepted_at = Column(DateTime, nullable=True)
     revoked_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     business = relationship("Business")
     invited_by = relationship("User", foreign_keys=[invited_by_user_id])

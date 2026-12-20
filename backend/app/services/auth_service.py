@@ -3,6 +3,7 @@ import hashlib
 import jwt
 import secrets
 from datetime import datetime, timedelta, timezone
+from app.utils_time import utc_now
 from typing import Optional, Dict, Any, Tuple
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -40,9 +41,9 @@ def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta]
 
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = utc_now() + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=expire_minutes)
+        expire = utc_now() + timedelta(minutes=expire_minutes)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, secret_key, algorithm=algorithm)
 

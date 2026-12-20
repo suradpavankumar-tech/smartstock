@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from datetime import datetime
+from app.utils_time import utc_now
 
 from app.database import get_db
 from app.models.invoice import Invoice
@@ -17,7 +18,7 @@ def get_sync_status(
     db: Session = Depends(get_db)
 ):
     return SyncStatusResponse(
-        server_time=datetime.utcnow(),
+        server_time=utc_now(),
         active_business_id=ctx.business.id,
         business_name=ctx.business.name,
         pending_conflicts_count=0,

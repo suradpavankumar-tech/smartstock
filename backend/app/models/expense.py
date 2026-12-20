@@ -1,5 +1,6 @@
 import enum
 from datetime import datetime, date
+from app.utils_time import utc_now
 from decimal import Decimal
 from sqlalchemy import Column, Integer, String, DateTime, Date, Enum, ForeignKey, Numeric, Text
 from sqlalchemy.orm import relationship
@@ -27,7 +28,7 @@ class Expense(Base):
     expense_date = Column(Date, default=date.today, index=True)
     notes = Column(Text, nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     business = relationship("Business", back_populates="expenses")
     created_by = relationship("User")

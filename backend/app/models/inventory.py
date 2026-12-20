@@ -1,5 +1,6 @@
 import enum
 from datetime import datetime
+from app.utils_time import utc_now
 from sqlalchemy import Column, Integer, String, DateTime, Enum, ForeignKey, Float, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -32,7 +33,7 @@ class StockMovement(Base):
     reason = Column(String(255), nullable=True)
     notes = Column(Text, nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
 
     business = relationship("Business", back_populates="stock_movements")
     product = relationship("Product", back_populates="stock_movements")

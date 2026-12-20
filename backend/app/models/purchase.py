@@ -1,5 +1,6 @@
 import enum
 from datetime import datetime, date
+from app.utils_time import utc_now
 from decimal import Decimal
 from sqlalchemy import Column, Integer, String, DateTime, Date, Enum, ForeignKey, Numeric, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
@@ -26,7 +27,7 @@ class Supplier(Base):
     lead_time_days = Column(Integer, default=3, nullable=False)
     payment_terms_days = Column(Integer, default=15, nullable=False)
     is_active = Column(String(10), default="YES")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     business = relationship("Business", back_populates="suppliers")
     products = relationship("Product", back_populates="supplier")
@@ -49,8 +50,8 @@ class PurchaseOrder(Base):
     total_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     notes = Column(Text, nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     __table_args__ = (
         UniqueConstraint("business_id", "po_number", name="uq_business_po_number"),
@@ -97,7 +98,7 @@ class PurchaseReceipt(Base):
     notes = Column(Text, nullable=True)
     idempotency_key = Column(String(120), nullable=True, index=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     __table_args__ = (
         UniqueConstraint("business_id", "idempotency_key", name="uq_purchase_receipt_idempotency"),
@@ -121,7 +122,7 @@ class PurchaseReceiptItem(Base):
     unit_cost = Column(Numeric(12, 2), nullable=False)
     batch_number = Column(String(100), nullable=True)
     expiry_date = Column(Date, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     purchase_receipt = relationship("PurchaseReceipt", back_populates="items")
     po_item = relationship("PurchaseOrderItem", back_populates="receipt_items")

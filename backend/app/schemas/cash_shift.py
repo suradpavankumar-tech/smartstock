@@ -32,5 +32,4 @@ class CashShiftOut(BaseModel):
     opened_at: datetime
     closed_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

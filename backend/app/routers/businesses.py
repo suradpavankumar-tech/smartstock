@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from app.utils_time import utc_now
 import hashlib
 import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -81,7 +82,7 @@ def list_staff_invitations(
     ctx: TenantContext = Depends(require_roles([RoleEnum.OWNER, RoleEnum.MANAGER])),
     db: Session = Depends(get_db)
 ):
-    now = datetime.utcnow()
+    now = utc_now()
     invitations = (
         db.query(StaffInvitation)
         .filter(StaffInvitation.business_id == ctx.business.id)
@@ -143,7 +144,7 @@ def invite_staff_member(
             detail="User is already an employee/member of this shop"
         )
 
-    now = datetime.utcnow()
+    now = utc_now()
     pending_invites = (
         db.query(StaffInvitation)
         .filter(
@@ -234,7 +235,7 @@ def revoke_staff_invitation(
         )
 
     inv.status = "REVOKED"
-    inv.revoked_at = datetime.utcnow()
+    inv.revoked_at = utc_now()
     db.commit()
 
     record_audit_log(

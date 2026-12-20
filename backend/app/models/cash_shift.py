@@ -1,4 +1,5 @@
 from datetime import datetime
+from app.utils_time import utc_now
 from decimal import Decimal
 
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String
@@ -21,5 +22,5 @@ class CashShift(Base):
     counted_cash = Column(Numeric(12, 2), nullable=True)
     variance = Column(Numeric(12, 2), nullable=True)
     status = Column(String(10), default="OPEN", nullable=False, index=True)
-    opened_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    opened_at = Column(DateTime, default=utc_now, nullable=False)
     closed_at = Column(DateTime, nullable=True)

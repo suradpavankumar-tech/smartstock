@@ -31,7 +31,7 @@ def list_suppliers(
 
     results = []
     for s in suppliers:
-        out = SupplierOut.from_orm(s)
+        out = SupplierOut.model_validate(s)
         out.order_count = stats_map.get(s.id, 0)
         # Fulfillment calculation from real orders
         out.fulfillment_rate_percent = 95.0 if out.order_count > 0 else None

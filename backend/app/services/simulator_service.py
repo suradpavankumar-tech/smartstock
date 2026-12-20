@@ -23,6 +23,7 @@ import math
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from app.utils_time import utc_now
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -664,12 +665,12 @@ def get_active_sales_velocity(db: Session, business_id: int) -> Dict[int, float]
     ).scalar()
 
     if earliest_inv:
-        days_active = max(1, (datetime.utcnow() - earliest_inv).days + 1)
+        days_active = max(1, (utc_now() - earliest_inv).days + 1)
         divisor = min(30.0, float(days_active))
     else:
         divisor = 30.0
 
-    thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+    thirty_days_ago = utc_now() - timedelta(days=30)
     sales = (
         db.query(
             InvoiceItem.product_id,

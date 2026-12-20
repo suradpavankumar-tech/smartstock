@@ -3,6 +3,7 @@ import csv
 import io
 import re
 from datetime import date, datetime, time, timedelta
+from app.utils_time import utc_now
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -19,7 +20,7 @@ MONTH_PATTERN = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 
 def _parse_gstr3b_month(month_str: Optional[str]) -> tuple[str, date, date]:
     if not month_str or not month_str.strip():
-        today = datetime.utcnow().date()
+        today = utc_now().date()
         normalized = today.strftime("%Y-%m")
         year, month = today.year, today.month
     else:

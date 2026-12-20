@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from app.utils_time import utc_now
 from decimal import Decimal
 from typing import Optional, Tuple
 
@@ -72,7 +73,7 @@ def validate_and_compute_promo_discount(
             detail=f"Promo code '{clean_code}' is inactive",
         )
 
-    check_now = _to_naive_utc(now or datetime.utcnow())
+    check_now = _to_naive_utc(now or utc_now())
     if promo.valid_from is not None and check_now < _to_naive_utc(promo.valid_from):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

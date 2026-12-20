@@ -39,8 +39,7 @@ class InvoiceItemOut(BaseModel):
     tax_amount: float
     total_amount: float
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class InvoiceOut(BaseModel):
     id: int
@@ -75,8 +74,7 @@ class InvoiceOut(BaseModel):
     created_at: datetime
     items: List[InvoiceItemOut] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class InvoiceCancelRequest(BaseModel):
     reason: str = Field(..., min_length=3)
@@ -116,5 +114,4 @@ class SalesReturnOut(BaseModel):
     notes: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

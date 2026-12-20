@@ -1,6 +1,7 @@
 import contextlib
 import threading
 from datetime import date, datetime
+from app.utils_time import utc_now
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
@@ -111,7 +112,7 @@ def ensure_opening_batch_consistency(
             expiry_date=None,
             received_date=product.created_at.date() if product.created_at else date.today(),
             is_active=True,
-            created_at=datetime.utcnow(),
+            created_at=utc_now(),
         )
         db.add(legacy_batch)
         db.flush()
@@ -186,7 +187,7 @@ def record_stock_movement(
         reason=reason,
         notes=notes,
         created_by_user_id=user_id,
-        created_at=datetime.utcnow(),
+        created_at=utc_now(),
     )
     db.add(movement)
     return movement
@@ -236,7 +237,7 @@ def add_batch_stock(
         batch.quantity = round(float(batch.quantity or 0.0) + float(quantity), 4)
         batch.is_active = True
     else:
-        clean_num = (batch_number or "").strip() or f"AUTO-{product.id}-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}"
+        clean_num = (batch_number or "").strip() or f"AUTO-{product.id}-{utc_now().strftime('%Y%m%d%H%M%S')}"
         batch = ProductBatch(
             business_id=business_id,
             product_id=product.id,
@@ -246,7 +247,7 @@ def add_batch_stock(
             expiry_date=expiry_date,
             received_date=received_date or date.today(),
             is_active=True,
-            created_at=datetime.utcnow(),
+            created_at=utc_now(),
         )
         db.add(batch)
         db.flush()

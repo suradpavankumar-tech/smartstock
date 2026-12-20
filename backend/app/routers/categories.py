@@ -33,7 +33,7 @@ def list_categories(
 
     results = []
     for c in categories:
-        out = CategoryOut.from_orm(c)
+        out = CategoryOut.model_validate(c)
         out.product_count = count_map.get(c.id, 0)
         results.append(out)
     return results

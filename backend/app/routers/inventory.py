@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from typing import List, Optional
 from datetime import datetime, date, timedelta
+from app.utils_time import utc_now
 
 from app.database import get_db
 from app.models.inventory import StockMovement, MovementTypeEnum
@@ -36,7 +37,7 @@ def list_stock_movements(
 
     results = []
     for m in movements:
-        out = StockMovementOut.from_orm(m)
+        out = StockMovementOut.model_validate(m)
         out.product_name = m.product.name if m.product else "Unknown Product"
         out.created_by_name = m.created_by.full_name if m.created_by else "System"
         results.append(out)
@@ -89,7 +90,7 @@ def adjust_stock(
                     quantity=req.quantity_change,
                     unit_cost=product.purchase_cost,
                     movement_type=req.movement_type,
-                    batch_number=f"ADJ-IN-{product.id}-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}",
+                    batch_number=f"ADJ-IN-{product.id}-{utc_now().strftime('%Y%m%d%H%M%S')}",
                     target_batch_id=req.batch_id,
                     reference_type="manual_adjustment",
                     reason=req.reason,
@@ -119,7 +120,7 @@ def adjust_stock(
         }
     )
 
-    out = StockMovementOut.from_orm(m)
+    out = StockMovementOut.model_validate(m)
     out.product_name = product.name
     out.created_by_name = ctx.user.full_name
     return out
@@ -181,7 +182,7 @@ def list_product_batches(
     today = date.today()
     results = []
     for b in batches:
-        out = ProductBatchOut.from_orm(b)
+        out = ProductBatchOut.model_validate(b)
         out.product_id = b.product_id
         out.product_name = b.product.name if b.product else "Unknown Product"
         if b.expiry_date:
@@ -208,7 +209,7 @@ def list_expiring_batches(
 
     results = []
     for b in batches:
-        out = ProductBatchOut.from_orm(b)
+        out = ProductBatchOut.model_validate(b)
         out.product_id = b.product_id
         out.product_name = b.product.name if b.product else "Unknown Product"
         if b.expiry_date:

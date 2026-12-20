@@ -36,6 +36,7 @@ from app.smartstock_ai.handlers.shared import (
     validate_query_parameters,
 )
 from app.smartstock_ai.llm_gateway import maybe_synthesize_with_llm
+from app.smartstock_ai.native_tool_agent import run_gemini_native_tool_agent
 from app.smartstock_ai.multimodal.language_engine import (
     detect_language,
     localize_security_block,
@@ -335,26 +336,46 @@ def run_ai_ultra_turn(
         state.recommendations = []
         state.follow_ups = state.follow_ups[:2]
 
-    # 4. External LLM Synthesis + Groundedness Verification
+    # 4. External LLM Synthesis (with Gemini Native Function Calling for open-ended/general queries) + Groundedness Verification
     is_hinglish_query = (eff_lang == "hi") and not bool(re.search(r"[\u0900-\u097F]", clean_query))
-    final_md, tokens_used, provider_name = maybe_synthesize_with_llm(
-        mode=mode,
-        language=eff_lang,
-        user_query=clean_query,
-        deterministic_summary=state.reply_md,
-        verified_evidence=state.verified_dict,
-        conversation_history=history_msgs,
-        runtime_context={
-            "current_ist_time": ist_now().strftime("%Y-%m-%d %H:%M IST"),
-            "tenant_id": bid,
-            "business_name": ctx.business.name,
-            "user_role": role,
-            "is_hinglish": is_hinglish_query,
-        },
-        intent=intent,
-        on_text_chunk=on_text_chunk,
-        cancel_event=cancel_event,
-    )
+    rt_ctx = {
+        "current_ist_time": ist_now().strftime("%Y-%m-%d %H:%M IST"),
+        "tenant_id": bid,
+        "business_name": ctx.business.name,
+        "user_role": role,
+        "is_hinglish": is_hinglish_query,
+    }
+    native_result = None
+    if intent in ("GENERAL_GPT_CHAT", "GENERAL_BUSINESS_ASSIST"):
+        native_result = run_gemini_native_tool_agent(
+            mode=mode,
+            language=eff_lang,
+            user_query=clean_query,
+            db=db,
+            ctx=ctx,
+            role=role,
+            trace=trace,
+            verified_dict=state.verified_dict,
+            conversation_history=history_msgs,
+            runtime_context=rt_ctx,
+            on_text_chunk=on_text_chunk,
+            cancel_event=cancel_event,
+        )
+    if native_result is not None:
+        final_md, tokens_used, provider_name = native_result
+    else:
+        final_md, tokens_used, provider_name = maybe_synthesize_with_llm(
+            mode=mode,
+            language=eff_lang,
+            user_query=clean_query,
+            deterministic_summary=state.reply_md,
+            verified_evidence=state.verified_dict,
+            conversation_history=history_msgs,
+            runtime_context=rt_ctx,
+            intent=intent,
+            on_text_chunk=on_text_chunk,
+            cancel_event=cancel_event,
+        )
 
     source_chips = _build_source_chips(trace.tool_traces, intent, state.data_quality, eff_lang)
 

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from app.utils_time import utc_now
 from decimal import Decimal
 from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Numeric, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
@@ -21,7 +22,7 @@ class Customer(Base):
     gstin = Column(String(20), nullable=True)
     outstanding_balance = Column(Numeric(12, 2), default=Decimal("0.00"))
     loyalty_points = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     business = relationship("Business", back_populates="customers")
     invoices = relationship("Invoice", back_populates="customer")

@@ -135,7 +135,7 @@ def convert_to_draft_purchase_order(
         details={"po_number": po.po_number, "items_count": len(po_items), "supplier_id": req.supplier_id}
     )
 
-    out = POOut.from_orm(po)
+    out = POOut.model_validate(po)
     out.supplier_name = po.supplier.name if po.supplier else supplier.name
     return out
 

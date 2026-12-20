@@ -37,7 +37,7 @@ def create_invoice(
         details={"invoice_number": invoice.invoice_number, "total_amount": invoice.total_amount}
     )
 
-    out = InvoiceOut.from_orm(invoice)
+    out = InvoiceOut.model_validate(invoice)
     out.created_by_name = ctx.user.full_name
     return out
 
@@ -104,7 +104,7 @@ def list_invoices(
 
     results = []
     for inv in invoices:
-        out = InvoiceOut.from_orm(inv)
+        out = InvoiceOut.model_validate(inv)
         out.created_by_name = inv.created_by.full_name if inv.created_by else None
         results.append(out)
     return results
@@ -123,7 +123,7 @@ def get_invoice_details(
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
-    out = InvoiceOut.from_orm(invoice)
+    out = InvoiceOut.model_validate(invoice)
     out.created_by_name = invoice.created_by.full_name if invoice.created_by else None
     return out
 
@@ -152,7 +152,7 @@ def cancel_invoice(
         details={"invoice_number": cancelled.invoice_number, "reason": req.reason}
     )
 
-    out = InvoiceOut.from_orm(cancelled)
+    out = InvoiceOut.model_validate(cancelled)
     out.created_by_name = cancelled.created_by.full_name if cancelled.created_by else None
     return out
 

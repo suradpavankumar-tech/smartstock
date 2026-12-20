@@ -35,7 +35,7 @@ def list_expenses(
 
     results = []
     for exp in expenses:
-        out = ExpenseOut.from_orm(exp)
+        out = ExpenseOut.model_validate(exp)
         out.created_by_name = exp.created_by.full_name if exp.created_by else None
         results.append(out)
     return results
@@ -70,7 +70,7 @@ def record_expense(
         details={"category": exp.category.value, "amount": exp.amount, "title": exp.title}
     )
 
-    out = ExpenseOut.from_orm(exp)
+    out = ExpenseOut.model_validate(exp)
     out.created_by_name = ctx.user.full_name
     return out
 

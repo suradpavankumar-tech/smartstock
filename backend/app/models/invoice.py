@@ -1,5 +1,6 @@
 import enum
 from datetime import datetime
+from app.utils_time import utc_now
 from decimal import Decimal
 from sqlalchemy import Boolean, Column, Integer, String, DateTime, Enum, ForeignKey, Numeric, Text, UniqueConstraint, Index, text
 from sqlalchemy.orm import relationship
@@ -31,7 +32,7 @@ class PromoCode(Base):
     usage_limit = Column(Integer, nullable=True)
     times_used = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
 
     business = relationship("Business")
 
@@ -76,7 +77,7 @@ class Invoice(Base):
     customer_phone = Column(String(20), nullable=True)
     notes = Column(Text, nullable=True)
     cancelled_reason = Column(String(255), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
 
     __table_args__ = (
         UniqueConstraint("business_id", "invoice_number", name="uq_business_invoice_number"),
@@ -133,7 +134,7 @@ class InvoiceItemBatchAllocation(Base):
     quantity_allocated = Column(Numeric(12, 3), nullable=False)
     quantity_returned = Column(Numeric(12, 3), default=Decimal("0.000"), nullable=False)
     unit_cost = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     invoice = relationship("Invoice")
     invoice_item = relationship("InvoiceItem", back_populates="batch_allocations")
@@ -151,7 +152,7 @@ class SalesReturn(Base):
     refund_amount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     reason = Column(String(255), nullable=False)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     __table_args__ = (
         UniqueConstraint("business_id", "idempotency_key", name="uq_sales_return_idempotency"),

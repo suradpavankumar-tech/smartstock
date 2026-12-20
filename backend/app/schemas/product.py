@@ -23,8 +23,7 @@ class CategoryOut(BaseModel):
     created_at: datetime
     product_count: Optional[int] = 0
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ProductBatchCreate(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -47,8 +46,7 @@ class ProductBatchOut(BaseModel):
     product_name: Optional[str] = None
     days_until_expiry: Optional[int] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ProductCreate(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -112,8 +110,7 @@ class ProductOut(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ProductImportRow(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)

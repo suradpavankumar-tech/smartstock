@@ -93,5 +93,4 @@ class ExpenseOut(BaseModel):
     created_by_name: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

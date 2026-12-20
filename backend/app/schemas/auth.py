@@ -1,3 +1,4 @@
+from pydantic import ConfigDict
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List
@@ -92,8 +93,7 @@ class UserOut(BaseModel):
     is_active: bool
     is_superuser: bool
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class BusinessSummary(BaseModel):
     id: int
@@ -103,8 +103,7 @@ class BusinessSummary(BaseModel):
     district: str
     gstin: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class AuthStatus(BaseModel):
     user: UserOut

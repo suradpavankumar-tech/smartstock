@@ -1,5 +1,6 @@
 import hashlib
 from datetime import datetime
+from app.utils_time import utc_now
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Header, Request, Response, status
 from sqlalchemy.orm import Session
@@ -393,7 +394,7 @@ def preview_staff_invitation(token: str, db: Session = Depends(get_db)):
     if not inv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
 
-    if inv.status == "PENDING" and inv.expires_at <= datetime.utcnow():
+    if inv.status == "PENDING" and inv.expires_at <= utc_now():
         inv.status = "EXPIRED"
         db.commit()
 
@@ -450,7 +451,7 @@ def accept_staff_invitation(
             detail=f"Invitation is already {inv.status.lower()}"
         )
 
-    if inv.expires_at <= datetime.utcnow():
+    if inv.expires_at <= utc_now():
         inv.status = "EXPIRED"
         db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation has expired")
@@ -549,7 +550,7 @@ def accept_staff_invitation(
 
     inv.status = "ACCEPTED"
     inv.accepted_by_user_id = target_user.id
-    inv.accepted_at = datetime.utcnow()
+    inv.accepted_at = utc_now()
     refresh_raw, _ = issue_refresh_token(
         db,
         target_user.id,

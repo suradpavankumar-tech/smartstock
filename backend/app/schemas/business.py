@@ -1,3 +1,4 @@
+from pydantic import ConfigDict
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
@@ -58,8 +59,7 @@ class BusinessOut(BaseModel):
     is_active: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class StaffInvite(BaseModel):
     email: EmailStr
@@ -81,8 +81,7 @@ class StaffInvitationOut(BaseModel):
     invite_url: Optional[str] = None
     message: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class StaffUpdate(BaseModel):
     role: Optional[RoleEnum] = None
@@ -106,5 +105,4 @@ class MembershipOut(BaseModel):
     is_active: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

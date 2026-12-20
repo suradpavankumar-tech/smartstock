@@ -1,4 +1,5 @@
 from datetime import datetime
+from app.utils_time import utc_now
 from decimal import Decimal
 from typing import Optional
 
@@ -146,7 +147,7 @@ def open_cash_shift(
         opening_float=opening_dec,
         expected_cash=opening_dec,
         status="OPEN",
-        opened_at=datetime.utcnow(),
+        opened_at=utc_now(),
     )
     db.add(shift)
     db.commit()
@@ -186,7 +187,7 @@ def close_cash_shift(
     shift.counted_cash = counted_dec
     shift.variance = variance_dec
     shift.status = "CLOSED"
-    shift.closed_at = datetime.utcnow()
+    shift.closed_at = utc_now()
     db.commit()
     db.refresh(shift)
     record_audit_log(

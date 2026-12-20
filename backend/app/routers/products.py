@@ -50,7 +50,7 @@ def _serialize_product_out(
     product: Product,
     breakdown: Optional[dict] = None,
 ) -> ProductOut:
-    out = ProductOut.from_orm(product)
+    out = ProductOut.model_validate(product)
     out.category_name = product.category.name if product.category else None
     out.section_name = product.category.section_name if product.category else None
     out.supplier_name = product.supplier.name if product.supplier else None

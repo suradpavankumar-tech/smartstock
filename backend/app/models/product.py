@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from app.utils_time import utc_now
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Date, ForeignKey, Float, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -12,7 +13,7 @@ class Category(Base):
     section_name = Column(String(100), default="General", nullable=False)
     description = Column(Text, nullable=True)
     is_archived = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     business = relationship("Business", back_populates="categories")
     products = relationship("Product", back_populates="category")
@@ -36,8 +37,8 @@ class Product(Base):
     reorder_threshold = Column(Float, default=10.0, nullable=False)
     min_order_qty = Column(Float, default=5.0, nullable=False)
     is_archived = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
     business = relationship("Business", back_populates="products")
     category = relationship("Category", back_populates="products")
@@ -59,6 +60,6 @@ class ProductBatch(Base):
     expiry_date = Column(Date, nullable=True, index=True)
     received_date = Column(Date, default=date.today)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
 
     product = relationship("Product", back_populates="batches")

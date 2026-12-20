@@ -1,4 +1,5 @@
 from datetime import datetime
+from app.utils_time import utc_now
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -14,7 +15,7 @@ class AuditLog(Base):
     entity_id = Column(String(100), nullable=True)
     details_json = Column(Text, nullable=True)
     ip_address = Column(String(50), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=utc_now, index=True)
 
     business = relationship("Business", back_populates="audit_logs")
     user = relationship("User")

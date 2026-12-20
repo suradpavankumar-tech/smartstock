@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import datetime
+from app.utils_time import utc_now
 from decimal import Decimal
 from typing import Dict, List, Optional, Union
 
@@ -36,7 +37,7 @@ from app.services.inventory_service import (
 
 
 def _generate_yearly_doc_number(db: Session, model_cls, col_attr, prefix_code: str, business_id: int) -> str:
-    current_year = datetime.utcnow().year
+    current_year = utc_now().year
     prefix = f"{prefix_code}-{current_year}-"
     last_row = (
         db.query(model_cls)
@@ -270,7 +271,7 @@ def _create_sale_invoice_once(
                         phone=clean_phone,
                         outstanding_balance=ZERO_MONEY,
                         loyalty_points=ZERO_MONEY,
-                        created_at=datetime.utcnow(),
+                        created_at=utc_now(),
                     )
                     db.add(customer)
                     db.flush()
@@ -415,7 +416,7 @@ def _create_sale_invoice_once(
                 loyalty_points_redeemed=loyalty_points_redeemed,
                 loyalty_discount_amount=loyalty_discount,
                 notes=data.notes,
-                created_at=datetime.utcnow(),
+                created_at=utc_now(),
             )
             db.add(invoice)
             db.flush()
@@ -461,7 +462,7 @@ def _create_sale_invoice_once(
                             quantity_allocated=qty(alloc_qty),
                             quantity_returned=ZERO_QTY,
                             unit_cost=money(batch_obj.purchase_cost if batch_obj.purchase_cost is not None else item_data["unit_cost"]),
-                            created_at=datetime.utcnow(),
+                            created_at=utc_now(),
                         )
                     )
 
@@ -921,7 +922,7 @@ def _create_sales_return_once(
                 refund_amount=ZERO_MONEY,
                 reason=data.reason.strip(),
                 notes=data.notes,
-                created_at=datetime.utcnow(),
+                created_at=utc_now(),
             )
             db.add(sales_return)
             db.flush()

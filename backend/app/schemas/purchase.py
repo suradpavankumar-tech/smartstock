@@ -55,8 +55,7 @@ class SupplierOut(BaseModel):
     average_actual_lead_time_days: Optional[float] = None
     fulfillment_rate_percent: Optional[float] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class POItemCreate(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -87,8 +86,7 @@ class POItemOut(BaseModel):
     tax_rate_percent: float
     total_cost: float
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class POReceiptItemOut(BaseModel):
     id: int
@@ -135,8 +133,7 @@ class POOut(BaseModel):
     items: List[POItemOut] = []
     receipts: List[POReceiptOut] = []
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ReceiptItemInput(BaseModel):
     po_item_id: int

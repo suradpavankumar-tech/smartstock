@@ -1,8 +1,10 @@
+from pydantic import ConfigDict
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 from typing import List, Optional
 from datetime import datetime, date, time
+from app.utils_time import utc_now
 from pydantic import BaseModel
 import csv
 import io
@@ -38,8 +40,7 @@ class AuditLogOut(BaseModel):
     created_at: datetime
     is_high_risk: bool = False
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class AuditSummaryOut(BaseModel):
     total_events: int
@@ -57,7 +58,7 @@ def get_audit_summary(
     base_q = db.query(AuditLog).filter(AuditLog.business_id == ctx.business.id)
     total_events = base_q.count()
 
-    today_start = datetime.combine(datetime.utcnow().date(), time.min)
+    today_start = datetime.combine(utc_now().date(), time.min)
     today_events = base_q.filter(AuditLog.created_at >= today_start).count()
 
     cancelled_invoices_count = base_q.filter(
@@ -237,7 +238,7 @@ def export_audit_logs_csv(
         ])
 
     csv_data = output.getvalue()
-    date_str = datetime.utcnow().strftime("%Y%m%d_%H%M")
+    date_str = utc_now().strftime("%Y%m%d_%H%M")
     filename = f"smartstock_audit_log_{ctx.business.name.replace(' ', '_')}_{date_str}.csv"
 
     return Response(
