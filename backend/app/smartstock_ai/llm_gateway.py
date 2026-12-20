@@ -1,18 +1,22 @@
 import json
 import logging
+import os
 from typing import Any, Callable, Dict, List, Optional
 import httpx
 
+_GENAI_IMPORT_ERROR: Optional[str] = None
 try:
     from google import genai  # type: ignore
     from google.genai import types as genai_types  # type: ignore
-except Exception:
+except Exception as _imp_exc:
     genai = None  # type: ignore
     genai_types = None  # type: ignore
+    _GENAI_IMPORT_ERROR = f"{type(_imp_exc).__name__}: {str(_imp_exc)[:160]}"
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+_LAST_LLM_ERROR: Optional[str] = None
 
 
 def select_gemini_model(mode: str) -> tuple[str, str]:
@@ -30,15 +34,24 @@ def _gemini_candidate_models(mode: str) -> List[str]:
     fast = getattr(settings, "GEMINI_FAST_MODEL", None) or settings.GEMINI_MODEL or "gemini-2.5-flash"
     lite = getattr(settings, "GEMINI_LITE_MODEL", None) or "gemini-2.5-flash-lite"
     candidates: List[str] = []
-    for m in (primary, fast, "gemini-2.5-flash", "gemini-2.0-flash", lite):
+    for m in (primary, fast, "gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.0-flash", lite):
         if m and m not in candidates:
             candidates.append(m)
     return candidates
 
 
+def _resolve_gemini_api_key() -> str:
+    return (settings.GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")).strip()
+
+
+def _resolve_openai_api_key() -> str:
+    return (settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY", "")).strip()
+
+
 def get_llm_status() -> Dict[str, Any]:
-    has_openai = bool(settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.strip())
-    has_gemini = bool(settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip()) and genai is not None
+    has_openai = bool(_resolve_openai_api_key())
+    has_gemini_key = bool(_resolve_gemini_api_key())
+    has_gemini = has_gemini_key and genai is not None
     gemini_fast, _ = select_gemini_model("QUICK_ASSIST")
     gemini_deep, _ = select_gemini_model("DEEP_ANALYSIS")
     if has_openai:
@@ -54,6 +67,11 @@ def get_llm_status() -> Dict[str, Any]:
             "openai": has_openai,
             "gemini": has_gemini,
         },
+        "genai_sdk_loaded": genai is not None,
+        "has_gemini_key": has_gemini_key,
+        "has_openai_key": has_openai,
+        "genai_import_error": _GENAI_IMPORT_ERROR,
+        "last_error": _LAST_LLM_ERROR,
         "gemini_models": {
             "fast": gemini_fast,
             "reasoning": gemini_deep,
@@ -232,8 +250,12 @@ def maybe_synthesize_with_llm(
             payload_dict["recent_conversation"] = conversation_history[-6:]
         user_payload = _serialize_payload_bounded(payload_dict, max_chars=24000)
 
+    global _LAST_LLM_ERROR
+    openai_key = _resolve_openai_api_key()
+    gemini_key = _resolve_gemini_api_key()
+
     # 1. OpenAI Provider (when OPENAI_API_KEY is configured)
-    if settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.strip():
+    if openai_key:
         try:
             model = settings.OPENAI_REASONING_MODEL if mode in ("DEEP_ANALYSIS", "AGENT") else settings.OPENAI_FAST_MODEL
             base = settings.OPENAI_BASE_URL.rstrip("/")
@@ -244,7 +266,7 @@ def maybe_synthesize_with_llm(
             messages.append({"role": "user", "content": user_payload})
             resp = httpx.post(
                 f"{base}/chat/completions",
-                headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY.strip()}"},
+                headers={"Authorization": f"Bearer {openai_key}"},
                 json={"model": model, "temperature": 0.4 if is_general_chat else 0.2, "messages": messages},
                 timeout=18.0,
             )
@@ -253,18 +275,21 @@ def maybe_synthesize_with_llm(
                 text = data["choices"][0]["message"]["content"].strip()
                 usage = int(data.get("usage", {}).get("total_tokens", 0) or len(text.split()))
                 if text:
+                    _LAST_LLM_ERROR = None
                     if on_text_chunk is not None:
                         on_text_chunk(text)
                     return text, usage, f"openai:{model}"
             else:
+                _LAST_LLM_ERROR = f"OpenAI HTTP {resp.status_code}"
                 logger.warning("OpenAI provider returned HTTP %s; failing over to Gemini if available.", resp.status_code)
         except Exception as exc:
+            _LAST_LLM_ERROR = f"OpenAI {type(exc).__name__}: {str(exc)[:140]}"
             logger.warning("OpenAI provider error (%s); failing over to Gemini if available.", exc)
 
     # 2. Google Gemini Provider (stable `models.generate_content_stream` / `generate_content` with model failover,
     #    plus seamless `interactions.create` support when only Interactions API is exposed on the client)
-    if settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip() and genai is not None:
-        client = genai.Client(api_key=settings.GEMINI_API_KEY.strip())
+    if gemini_key and genai is not None:
+        client = genai.Client(api_key=gemini_key)
         primary_model, thinking_level = select_gemini_model(mode)
         temperature = 0.45 if is_general_chat else 0.2
 
@@ -299,6 +324,7 @@ def maybe_synthesize_with_llm(
                                 on_text_chunk(piece)
                         text = "".join(chunks).strip()
                         if text:
+                            _LAST_LLM_ERROR = None
                             usage = _extract_gemini_usage(last_chunk_obj, text)
                             return text, usage, f"gemini:{model}"
                     else:
@@ -309,9 +335,11 @@ def maybe_synthesize_with_llm(
                         )
                         text = (getattr(response, "text", None) or "").strip()
                         if text:
+                            _LAST_LLM_ERROR = None
                             usage = _extract_gemini_usage(response, text)
                             return text, usage, f"gemini:{model}"
                 except Exception as exc:
+                    _LAST_LLM_ERROR = f"Gemini[{model}] {type(exc).__name__}: {str(exc)[:140]}"
                     logger.warning("Gemini model '%s' failed (%s); trying next fallback model.", model, exc)
                     continue
         elif hasattr(client, "interactions"):

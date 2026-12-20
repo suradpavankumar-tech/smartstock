@@ -81,7 +81,9 @@ def is_general_gpt_question(clean_query: str, normalized_query: str) -> bool:
         "how to get more customer", "how can i get more customer", "how do i get more customer",
         "how to increase customer", "how to attract", "attract more customer", "bring more customer",
         "tips to increase sales", "ways to increase sales", "grow my customer",
-        "write a ", "draft a message", "whatsapp message", "whatsapp greeting", "festival offer", "diwali",
+        "write a ", "draft a message", "whatsapp message", "whatsapp greeting", "festival offer",
+        "diwali", "sankranti", "sankranthi", "ugadi", "pongal", "dasara", "navratri", "ganesh", "holi", "ramzan", "eid", "christmas",
+        "useful for", "usefull for", "good for", "suitable for", "which products are", "what products are", "what to stock for", "what should i stock for",
         "speak kannada", "know kannada", "understand kannada", "talk in kannada", "reply in kannada",
         "what is ai", "what is artificial intelligence", "artificial intelligence",
         "ಕನ್ನಡ ಬರುತ್ತಾ", "ಕನ್ನಡದಲ್ಲಿ ಮಾತಾಡ", "ಕನ್ನಡ ಅರ್ಥ", "ಗ್ರಾಹಕರನ್ನು ಹೆಚ್ಚಿಸ", "ಗ್ರಾಹಕರನ್ನು ಆಕರ್ಷಿಸ",
@@ -487,9 +489,18 @@ def handle_conversational_help(state: TurnState) -> None:
 
 def handle_general_gpt_chat(state: TurnState) -> None:
     try:
+        from app.models.product import Product
         from app.smartstock_ai.tools.read_tools import tool_workspace_overview
 
         ws = tool_workspace_overview(state.db, state.ctx)
+        prod_names = [
+            r[0]
+            for r in state.db.query(Product.name)
+            .filter(Product.business_id == state.bid, Product.is_active == True)
+            .order_by(Product.name.asc())
+            .limit(40)
+            .all()
+        ]
         if isinstance(ws, dict):
             state.verified_dict["store_snapshot"] = {
                 "business_name": ws.get("business_name") or state.ctx.business.name,
@@ -497,6 +508,7 @@ def handle_general_gpt_chat(state: TurnState) -> None:
                 "low_stock_skus": ws.get("low_stock_skus", 0),
                 "out_of_stock_skus": ws.get("out_of_stock_skus", 0),
                 "open_purchase_orders": ws.get("open_purchase_orders", 0),
+                "sample_catalog_items": prod_names,
             }
     except Exception:
         pass

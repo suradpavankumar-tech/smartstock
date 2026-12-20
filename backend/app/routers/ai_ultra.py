@@ -117,6 +117,12 @@ def _wf_to_out(w: AIWorkflow) -> AIWorkflowOut:
     )
 
 
+@router.get("/health")
+def get_ai_llm_health():
+    """Lightweight non-secret diagnostic endpoint showing whether Gemini/OpenAI is active."""
+    return get_llm_status()
+
+
 @router.get("/runtime", response_model=AIRuntimeOut)
 def get_ai_runtime(
     ctx: TenantContext = Depends(get_tenant_context),
