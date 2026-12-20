@@ -24,6 +24,7 @@ import {
   ShoppingCart,
   ShieldCheck,
   ArrowUpRight,
+  ArrowUpDown,
   MapPin,
 } from "lucide-react";
 
@@ -32,6 +33,7 @@ interface SuppliersPageProps {
 }
 
 type LeadTimeTier = "ALL" | "FAST" | "STANDARD" | "LONG";
+type SupplierSortOption = "SPEND" | "FASTEST" | "NAME";
 
 interface VendorOrderStats {
   poCount: number;
@@ -52,6 +54,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
 
   const [searchTerm, setSearchTerm] = useState("");
   const [leadTimeFilter, setLeadTimeFilter] = useState<LeadTimeTier>("ALL");
+  const [sortBy, setSortBy] = useState<SupplierSortOption>("SPEND");
 
   // Add / Edit Supplier Modal
   const [showFormModal, setShowFormModal] = useState(false);
@@ -201,14 +204,29 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
   }, [searchMatchedSuppliers, vendorStatsMap]);
 
   const filtered = useMemo(() => {
-    return searchMatchedSuppliers.filter((s) => {
+    const list = searchMatchedSuppliers.filter((s) => {
       const lead = Number(s.lead_time_days) || 0;
       if (leadTimeFilter === "FAST" && lead > 2) return false;
       if (leadTimeFilter === "STANDARD" && (lead < 3 || lead > 5)) return false;
       if (leadTimeFilter === "LONG" && lead <= 5) return false;
       return true;
     });
-  }, [searchMatchedSuppliers, leadTimeFilter]);
+    return [...list].sort((a, b) => {
+      if (sortBy === "SPEND") {
+        const spendA = vendorStatsMap.get(a.id)?.totalSpend || 0;
+        const spendB = vendorStatsMap.get(b.id)?.totalSpend || 0;
+        if (spendB !== spendA) return spendB - spendA;
+        return a.name.localeCompare(b.name);
+      }
+      if (sortBy === "FASTEST") {
+        const leadA = Number(a.lead_time_days) || 99;
+        const leadB = Number(b.lead_time_days) || 99;
+        if (leadA !== leadB) return leadA - leadB;
+        return a.name.localeCompare(b.name);
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [searchMatchedSuppliers, leadTimeFilter, sortBy, vendorStatsMap]);
 
   const hasActiveFilters = searchTerm.trim() !== "" || leadTimeFilter !== "ALL";
 
@@ -382,8 +400,8 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
               </div>
               <p className="text-[11.5px] text-[#A1AEBB] mt-0.5">
                 {isKn
-                  ? "ಹೋಲ್‌ಸೇಲ್ ವಿತರಕರು, ಸರಬರಾಜು ಅವಧಿ (Lead Time), ಕ್ರೆಡಿಟ್ ನಿಯಮಗಳು ಮತ್ತು ನೇರ ಖರೀದಿ ಆದೇಶಗಳು"
-                  : "Manage wholesale distributors, replenishment lead times, credit terms & direct PO dispatch"}
+                  ? "ನಿಮ್ಮ ಹೋಲ್‌ಸೇಲ್ ಪೂರೈಕೆದಾರರು, ವಿತರಣಾ ಅವಧಿ, ಕ್ರೆಡಿಟ್ ಮತ್ತು ನೇರ ಖರೀದಿ ಆದೇಶಗಳು"
+                  : "Your wholesale suppliers, delivery speed, credit terms & 1-click stock orders"}
               </p>
             </div>
           </div>
@@ -410,209 +428,115 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
           </div>
         </div>
 
-        {/* 2. Cardless Architectural 4-Column KPI Telemetry Strip */}
-        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
-          {/* Col 1: Registered Vendors */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ನೋಂದಾಯಿತ ವಿತರಕರು" : "Registered Vendors"}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6EE7B7] tabular-nums whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#6EE7B7]" />
-                {stats.fastCount} fast (≤2d)
-              </span>
+        {/* 2. Calm 3-Number Summary Strip */}
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+          <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB]">
+                {isKn ? "ಒಟ್ಟು ಪೂರೈಕೆದಾರರು" : "Total Suppliers"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-1">
+                {stats.total}
+              </div>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {stats.total}
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>{stats.gstinCount} GSTIN verified</span>
-              <span>{stats.whatsappReadyCount} WA ready</span>
+            <div className="text-right text-[11px] text-[#A1AEBB] tabular-nums">
+              <div className="font-mono font-semibold text-[#6EE7B7]">
+                {stats.gstinCount} GSTIN
+              </div>
+              <div>{stats.whatsappReadyCount} WhatsApp</div>
             </div>
           </div>
 
-          {/* Col 2: Avg Delivery Lead */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಸರಾಸರಿ ವಿತರಣಾ ಅವಧಿ" : "Avg Delivery Lead"}
-              </span>
-              <span className="text-[11px] font-medium text-[#6EE7B7] whitespace-nowrap">
-                Restock SLA
-              </span>
+          <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB]">
+                {isKn ? "ಸರಾಸರಿ ವಿತರಣೆ" : "Avg Delivery"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#6EE7B7] tracking-tight tabular-nums mt-1">
+                {stats.avgLeadTime}{" "}
+                <span className="text-xs font-medium text-[#A1AEBB]">
+                  {isKn ? "ದಿನ" : stats.avgLeadTime === 1 ? "day" : "days"}
+                </span>
+              </div>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#6EE7B7] tracking-tight tabular-nums mt-2">
-              {stats.avgLeadTime}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">
-                {stats.avgLeadTime === 1 ? "day" : "days"}
-              </span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Fastest: {stats.minLeadTime}d</span>
-              <span>Max: {stats.maxLeadTime}d</span>
-            </div>
-          </div>
-
-          {/* Col 3: Avg Credit Terms */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಸರಾಸರಿ ಕ್ರೆಡಿಟ್ ಅವಧಿ" : "Avg Credit Terms"}
-              </span>
-              <span className="text-[11px] font-medium text-[#7DD3FC] whitespace-nowrap">
-                Payable Window
-              </span>
-            </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#7DD3FC] tracking-tight tabular-nums mt-2">
-              {stats.avgTerms}{" "}
-              <span className="text-xs font-medium text-[#A1AEBB]">days</span>
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Longest credit: Net {stats.maxTerms}d</span>
+            <div className="text-right text-[11px] text-[#A1AEBB] tabular-nums">
+              <div className="font-mono font-semibold text-[#7DD3FC]">
+                {isKn ? `ಕ್ರೆಡಿಟ್ ${stats.avgTerms} ದಿನ` : `Avg Net ${stats.avgTerms}d`}
+              </div>
+              <div>
+                {isKn ? `${stats.fastCount} ವೇಗ (≤2d)` : `${stats.fastCount} fast (≤2d)`}
+              </div>
             </div>
           </div>
 
-          {/* Col 4: Real Procurement Volume */}
-          <div className="px-5 sm:px-6 py-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                {isKn ? "ಖರೀದಿ ಆದೇಶಗಳ ಮೊತ್ತ" : "Procurement Volume"}
-              </span>
-              <span className="text-[11px] font-medium text-[#FBBF24] tabular-nums whitespace-nowrap">
-                {stats.totalOrders} {stats.totalOrders === 1 ? "PO" : "POs"}
-              </span>
+          <div className="px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB]">
+                {isKn ? "ಒಟ್ಟು ಖರೀದಿ" : "Total Ordered"}
+              </div>
+              <div className="text-2xl font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-1">
+                {formatMoney(stats.totalSpend)}
+              </div>
             </div>
-            <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-              {formatMoney(stats.totalSpend)}
-            </div>
-            <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-              <span>Open: {stats.openOrders}</span>
-              <span>Completed: {stats.completedOrders}</span>
+            <div className="text-right text-[11px] text-[#A1AEBB] tabular-nums">
+              <div className="font-mono font-semibold text-[#FBBF24]">
+                {stats.totalOrders} {isKn ? "ಆದೇಶಗಳು" : "orders"}
+              </div>
+              <div>
+                {stats.openOrders} {isKn ? "ಬಾಕಿ" : "open"} · {stats.completedOrders}{" "}
+                {isKn ? "ಪೂರ್ಣ" : "done"}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* 3. Interactive Lead-Time Tier SLA Mix Strip */}
-        {stats.total > 0 && (
-          <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] bg-[#080B10]/20">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#A1AEBB]">
-                Lead-Time SLA Distribution (Click Tier to Filter)
-              </span>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#A1AEBB] tabular-nums">
-                {(
-                  [
-                    {
-                      key: "FAST" as LeadTimeTier,
-                      label: "Fast (≤2d)",
-                      count: stats.fastCount,
-                      dot: "bg-[#6EE7B7]",
-                    },
-                    {
-                      key: "STANDARD" as LeadTimeTier,
-                      label: "Standard (3–5d)",
-                      count: stats.standardCount,
-                      dot: "bg-[#7DD3FC]",
-                    },
-                    {
-                      key: "LONG" as LeadTimeTier,
-                      label: "Long (>5d)",
-                      count: stats.longCount,
-                      dot: "bg-[#FBBF24]",
-                    },
-                  ] as const
-                )
-                  .filter((seg) => seg.count > 0)
-                  .map((seg) => {
-                    const pct = Math.round((seg.count / stats.total) * 100);
-                    return (
-                      <button
-                        key={seg.key}
-                        type="button"
-                        onClick={() =>
-                          setLeadTimeFilter(leadTimeFilter === seg.key ? "ALL" : seg.key)
-                        }
-                        className={`inline-flex items-center gap-1.5 transition-opacity hover:opacity-100 ${
-                          leadTimeFilter !== "ALL" && leadTimeFilter !== seg.key
-                            ? "opacity-45"
-                            : "opacity-100"
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${seg.dot}`} />
-                        <span className="text-[#F8FAFC]/90 font-medium">{seg.label}</span>
-                        <span className="font-mono text-[#A1AEBB]">
-                          {seg.count} ({pct}%)
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-0.5">
-              {stats.fastCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLeadTimeFilter(leadTimeFilter === "FAST" ? "ALL" : "FAST")
-                  }
-                  style={{ width: `${(stats.fastCount / stats.total) * 100}%` }}
-                  title={`Fast ≤2d: ${stats.fastCount} vendor(s)`}
-                  className="h-full bg-[#6EE7B7] transition-all duration-500"
-                />
-              )}
-              {stats.standardCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLeadTimeFilter(leadTimeFilter === "STANDARD" ? "ALL" : "STANDARD")
-                  }
-                  style={{ width: `${(stats.standardCount / stats.total) * 100}%` }}
-                  title={`Standard 3–5d: ${stats.standardCount} vendor(s)`}
-                  className="h-full bg-[#7DD3FC] transition-all duration-500"
-                />
-              )}
-              {stats.longCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLeadTimeFilter(leadTimeFilter === "LONG" ? "ALL" : "LONG")
-                  }
-                  style={{ width: `${(stats.longCount / stats.total) * 100}%` }}
-                  title={`Long >5d: ${stats.longCount} vendor(s)`}
-                  className="h-full bg-[#FBBF24] transition-all duration-500"
-                />
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* 4. Search & Underline Lead-Time Filter Tabs */}
+        {/* 3. Search, Quick Sort & Delivery Filter Tabs */}
         <div className="relative z-10 px-5 sm:px-7 py-3 border-b border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 lg:max-w-md">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#A1AEBB]" />
-            <input
-              type="text"
-              placeholder={
-                isKn
-                  ? "ಪೂರೈಕೆದಾರರ ಹೆಸರು, ಫೋನ್, GSTIN ಅಥವಾ ವಿಳಾಸ ಹುಡುಕಿ..."
-                  : "Search vendor, contact person, phone, email, GSTIN or city..."
-              }
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-[#080B10]/70 border border-white/[0.12] text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/60 focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1AEBB] hover:text-[#F8FAFC]"
-                aria-label="Clear supplier search"
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 lg:max-w-xl">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#A1AEBB]" />
+              <input
+                type="text"
+                placeholder={
+                  isKn
+                    ? "ಪೂರೈಕೆದಾರರ ಹೆಸರು, ಫೋನ್, GSTIN ಅಥವಾ ವಿಳಾಸ ಹುಡುಕಿ..."
+                    : "Search supplier, phone, GSTIN or city..."
+                }
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl bg-[#080B10]/70 border border-white/[0.12] text-xs text-[#F8FAFC] placeholder-[#A1AEBB]/60 focus:border-[#5EEAD4] focus:outline-none focus:ring-2 focus:ring-[#5EEAD4]/20 transition-all"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1AEBB] hover:text-[#F8FAFC]"
+                  aria-label="Clear supplier search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#A1AEBB]" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SupplierSortOption)}
+                aria-label="Sort suppliers"
+                className="px-2.5 py-1.5 bg-[#080B10]/80 border border-white/[0.12] rounded-xl text-xs font-medium text-[#F8FAFC] focus:border-[#5EEAD4] focus:outline-none"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+                <option value="SPEND" className="bg-[#111722] text-[#F8FAFC]">
+                  {isKn ? "ಹೆಚ್ಚು ಖರೀದಿ" : "Most Ordered"}
+                </option>
+                <option value="FASTEST" className="bg-[#111722] text-[#F8FAFC]">
+                  {isKn ? "ವೇಗದ ವಿತರಣೆ" : "Fastest Delivery"}
+                </option>
+                <option value="NAME" className="bg-[#111722] text-[#F8FAFC]">
+                  {isKn ? "ಹೆಸರು (A–Z)" : "Name (A–Z)"}
+                </option>
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center gap-5 text-xs font-semibold overflow-x-auto">
@@ -865,11 +789,11 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 <table className="w-full text-left text-xs">
                 <thead className="bg-[#080B10]/35 border-b border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.1em]">
                   <tr>
-                    <th className="px-4 sm:px-6 py-3">Supplier / Firm</th>
-                    <th className="px-2.5 py-3">Contact &amp; GSTIN</th>
-                    <th className="px-2.5 py-3 whitespace-nowrap">Lead &amp; Terms</th>
-                    <th className="px-2.5 py-3 text-right whitespace-nowrap">PO History</th>
-                    <th className="px-4 sm:px-6 py-3 text-right whitespace-nowrap">Actions</th>
+                    <th className="px-4 sm:px-6 py-3">{isKn ? "ಪೂರೈಕೆದಾರ" : "Supplier"}</th>
+                    <th className="px-2.5 py-3">{isKn ? "ಸಂಪರ್ಕ & GSTIN" : "Contact & GSTIN"}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{isKn ? "ವಿತರಣೆ & ಕ್ರೆಡಿಟ್" : "Delivery & Credit"}</th>
+                    <th className="px-2.5 py-3 text-right whitespace-nowrap">{isKn ? "ಖರೀದಿಗಳು" : "Orders"}</th>
+                    <th className="px-4 sm:px-6 py-3 text-right whitespace-nowrap">{isKn ? "ಕ್ರಿಯೆಗಳು" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -1025,7 +949,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                                 className="ml-1 liquid-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#6EE7B7]"
                               >
                                 <ShoppingCart className="w-3 h-3" />
-                                <span>Raise PO</span>
+                                <span>{isKn ? "ಆದೇಶಿಸಿ" : "Order Stock"}</span>
                                 <ArrowUpRight className="w-3 h-3" />
                               </button>
                             )}
