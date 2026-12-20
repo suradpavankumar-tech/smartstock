@@ -58,7 +58,7 @@ export const FinancialHealthBanner: React.FC<Props> = ({ intelligence, isKn }) =
           <div className="shrink-0 flex items-center gap-2 text-[10.5px] font-mono text-[#A1AEBB] bg-[#080B10]/50 border border-white/[0.08] rounded-lg px-2.5 py-1.5 self-start">
             <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" />
             <span>
-              {isKn ? "ದಾಸ್ತಾನು ಲಾಭ (GMROI)" : "Store GMROI"}:{" "}
+              {isKn ? "ದಾಸ್ತಾನು ಲಾಭ" : "Stock Return"}:{" "}
               <strong className="text-[#F8FAFC]">{intelligence.store_gmroi.toFixed(1)}×</strong>
             </span>
           </div>

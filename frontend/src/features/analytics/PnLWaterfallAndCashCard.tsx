@@ -28,13 +28,13 @@ export const PnLWaterfallAndCashCard: React.FC<Props> = ({
             <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight flex items-center gap-2">
               <ArrowRightLeft className="w-4 h-4 text-[#5EEAD4]" />
               <span>
-                {isKn ? "ಲಾಭದ ಹಂತ-ಹಂತದ ಸೇತುವೆ (P&L Waterfall)" : "Profit Bridge (P&L Waterfall)"}
+                {isKn ? "ಲಾಭದ ಹಂತ-ಹಂತದ ವಿವರ" : "Profit Breakdown"}
               </span>
             </h3>
             <p className="text-[11px] text-[#A1AEBB] mt-0.5">
               {isKn
                 ? "ಒಟ್ಟು ಮಾರಾಟದಿಂದ ಪ್ರತಿ ವೆಚ್ಚ ಕಳೆದ ನಂತರ ಉಳಿಯುವ ನಿಜವಾದ ಲಾಭ"
-                : "Where every rupee of sales goes — from gross bills to net operating profit"}
+                : "Where every rupee of sales goes — from billed sales to net profit"}
             </p>
           </div>
           <span className="text-[10.5px] font-mono text-[#A1AEBB] bg-[#080B10]/50 border border-white/[0.08] px-2 py-1 rounded-md">
@@ -144,15 +144,15 @@ export const PnLWaterfallAndCashCard: React.FC<Props> = ({
               {formatMoney(intelligence.gst_net_reserve)}
             </div>
             <div className="text-[10px] text-[#A1AEBB] mt-0.5 tabular-nums">
-              Out {formatMoney(intelligence.gst_collected_output)} − ITC{" "}
-              {formatMoney(intelligence.gst_itc_input)}
+              {isKn ? "ಸಂಗ್ರಹ" : "Collected"} {formatMoney(intelligence.gst_collected_output)} −{" "}
+              {isKn ? "ಪಾವತಿ" : "Paid"} {formatMoney(intelligence.gst_itc_input)}
             </div>
           </div>
 
           <div className="rounded-xl bg-[#080B10]/55 border border-white/[0.08] px-3 py-2.5">
             <div className="text-[10px] uppercase tracking-wider text-[#A1AEBB] font-semibold flex items-center gap-1">
               <Clock className="w-3 h-3 text-[#7DD3FC]" />
-              <span>{isKn ? "ನಗದು ಚಕ್ರ (CCC)" : "Cash Cycle (CCC)"}</span>
+              <span>{isKn ? "ನಗದು ಚಕ್ರ" : "Cash Cycle"}</span>
             </div>
             <div
               className={`text-sm font-bold tabular-nums mt-1 ${
@@ -162,8 +162,8 @@ export const PnLWaterfallAndCashCard: React.FC<Props> = ({
               {wc.ccc_days.toFixed(0)} {isKn ? "ದಿನ" : "days"}
             </div>
             <div className="text-[10px] text-[#A1AEBB] mt-0.5 tabular-nums">
-              Stock {wc.dio_days.toFixed(0)}d + Khata {wc.dso_days.toFixed(0)}d − Sup{" "}
-              {wc.dpo_days.toFixed(0)}d
+              {isKn ? "ಸ್ಟಾಕ್" : "Stock"} {wc.dio_days.toFixed(0)}d + {isKn ? "ಖಾತಾ" : "Khata"}{" "}
+              {wc.dso_days.toFixed(0)}d − {isKn ? "ವಿತರಕ" : "Supplier"} {wc.dpo_days.toFixed(0)}d
             </div>
           </div>
         </div>
@@ -189,14 +189,14 @@ export const PnLWaterfallAndCashCard: React.FC<Props> = ({
           </div>
         )}
 
-        {/* RBI SMA-Aligned Khata Ageing Strip */}
+        {/* Khata Due Age Strip */}
         <div className="space-y-1.5 pt-1">
           <div className="flex items-center justify-between text-[10.5px]">
             <span className="font-semibold uppercase tracking-wider text-[#A1AEBB]">
-              {isKn ? "ಖಾತಾ ಬಾಕಿ ವಯಸ್ಸು (RBI SMA)" : "Khata Ageing (RBI SMA Buckets)"}
+              {isKn ? "ಖಾತಾ ಬಾಕಿ ವಯಸ್ಸು" : "Khata Due Age"}
             </span>
             <span className="font-mono text-[#F8FAFC] tabular-nums">
-              {isKn ? "ಒಟ್ಟು ಬಾಕಿ" : "Total Open"}: {formatMoney(wc.total_pending_khata)}
+              {isKn ? "ಒಟ್ಟು ಬಾಕಿ" : "Total Due"}: {formatMoney(wc.total_pending_khata)}
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

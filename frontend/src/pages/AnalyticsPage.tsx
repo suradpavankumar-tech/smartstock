@@ -22,6 +22,7 @@ import {
   TrendingUp,
   Wallet,
   Package,
+  ChevronDown,
 } from "lucide-react";
 import { Gstr1ExportModal } from "../components/common/Gstr1ExportModal";
 import { FinancialHealthBanner } from "../features/analytics/FinancialHealthBanner";
@@ -77,6 +78,7 @@ export const AnalyticsPage: React.FC = () => {
   const [timeRange, setTimeRange] = useState<TimeRangeOption>("30D");
   const [activeTab, setActiveTab] = useState<AnalyticsTab>("OVERVIEW");
   const [chartMode, setChartMode] = useState<"BOTH" | "SALES" | "PROFIT">("BOTH");
+  const [showIncomeStatement, setShowIncomeStatement] = useState(false);
 
   const computeDateRange = (
     range: TimeRangeOption
@@ -164,10 +166,15 @@ export const AnalyticsPage: React.FC = () => {
     return (summary.operating_expenses / summary.net_sales) * 100;
   }, [summary]);
 
-  const cogsRatioPct = useMemo(() => {
-    if (!summary || summary.net_sales <= 0) return 0;
-    return (summary.cost_of_goods_sold / summary.net_sales) * 100;
+  const totalCosts = useMemo(() => {
+    if (!summary) return 0;
+    return summary.cost_of_goods_sold + summary.operating_expenses;
   }, [summary]);
+
+  const totalCostsRatioPct = useMemo(() => {
+    if (!summary || summary.net_sales <= 0) return 0;
+    return (totalCosts / summary.net_sales) * 100;
+  }, [summary, totalCosts]);
 
   const xAxisStep = useMemo(() => {
     if (dailySales.length <= 10) return 1;
@@ -340,7 +347,7 @@ export const AnalyticsPage: React.FC = () => {
                   {
                     key: "PRODUCTS" as const,
                     icon: Package,
-                    label: isKn ? "ವಸ್ತುಗಳ ಲಾಭ (GMROI)" : "Product Profit (GMROI)",
+                    label: isKn ? "ವಸ್ತುಗಳ ಲಾಭ" : "Product Profit",
                   },
                 ]
               ).map((tab) => {
@@ -369,15 +376,15 @@ export const AnalyticsPage: React.FC = () => {
               <>
                 {intelligence && <FinancialHealthBanner intelligence={intelligence} isKn={isKn} />}
 
-                {/* 4 Simple Plain-Language KPIs */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
+                {/* Calm 3-Number Summary Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] border-b border-white/[0.08]">
                   {/* Col 1: Total Sales */}
                   <div
                     className="px-5 sm:px-6 py-4 flex flex-col justify-between"
                     title="Net sales after customer discounts and returns."
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] whitespace-nowrap">
                         {isKn ? "ಒಟ್ಟು ಮಾರಾಟ" : "Total Sales"}
                       </span>
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A1AEBB] tabular-nums whitespace-nowrap">
@@ -386,13 +393,13 @@ export const AnalyticsPage: React.FC = () => {
                         {isKn ? "ಬಿಲ್‌ಗಳು" : summary.total_invoices_count === 1 ? "bill" : "bills"}
                       </span>
                     </div>
-                    <div className="flex items-baseline justify-between gap-2 mt-2">
+                    <div className="flex items-baseline justify-between gap-2 mt-1.5">
                       <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums">
                         {formatMoney(summary.net_sales)}
                       </div>
                       {renderDeltaBadge(intelligence?.revenue_delta)}
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
+                    <div className="mt-2 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
                       <span>
                         {isKn ? "ಸರಾಸರಿ ಬಿಲ್" : "Avg bill"} {formatMoney(summary.average_order_value)}
                       </span>
@@ -402,60 +409,39 @@ export const AnalyticsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Col 2: Item Cost */}
+                  {/* Col 2: Total Costs (Items + Shop Expenses) */}
                   <div
                     className="px-5 sm:px-6 py-4 flex flex-col justify-between"
-                    title="Wholesale purchase cost of the items sold."
+                    title="Purchase cost of items sold plus shop operating expenses."
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                        {isKn ? "ವಸ್ತುಗಳ ಖರೀದಿ ವೆಚ್ಚ" : "Item Cost"}
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] whitespace-nowrap">
+                        {isKn ? "ಒಟ್ಟು ವೆಚ್ಚಗಳು" : "Total Costs"}
                       </span>
                       <span className="text-[11px] font-medium text-[#FBBF24] tabular-nums whitespace-nowrap">
-                        {cogsRatioPct.toFixed(1)}% {isKn ? "ಮಾರಾಟದ" : "of sales"}
+                        {totalCostsRatioPct.toFixed(1)}% {isKn ? "ಮಾರಾಟದ" : "of sales"}
                       </span>
                     </div>
-                    <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-                      {formatMoney(summary.cost_of_goods_sold)}
+                    <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-1.5">
+                      {formatMoney(totalCosts)}
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
-                      <span>{isKn ? "ಒಟ್ಟು ಲಾಭ" : "Gross Profit"}</span>
-                      <span className="text-[#7DD3FC] font-semibold">
-                        {formatMoney(summary.gross_profit)} ({summary.gross_margin_percent.toFixed(1)}%)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Col 3: Shop Expenses */}
-                  <div
-                    className="px-5 sm:px-6 py-4 flex flex-col justify-between"
-                    title="Rent, electricity, staff wages, freight, and other shop bills."
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
-                        {isKn ? "ಅಂಗಡಿ ವೆಚ್ಚಗಳು" : "Shop Expenses"}
-                      </span>
-                      <span className="text-[11px] font-medium text-[#FB7185] tabular-nums whitespace-nowrap">
-                        {overheadRatioPct.toFixed(1)}% {isKn ? "ಮಾರಾಟದ" : "of sales"}
-                      </span>
-                    </div>
-                    <div className="text-2xl sm:text-[28px] font-extrabold text-[#F8FAFC] tracking-tight tabular-nums mt-2">
-                      {formatMoney(summary.operating_expenses)}
-                    </div>
-                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB]">
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-[#A1AEBB] tabular-nums">
                       <span className="truncate">
-                        {isKn ? "ಬಾಡಿಗೆ, ಸಂಬಳ, ವಿದ್ಯುತ್ ಮತ್ತು ಇತರೆ" : "Rent, staff, bills & misc."}
+                        {isKn ? "ವಸ್ತು" : "Items"}: {formatMoney(summary.cost_of_goods_sold)}
+                      </span>
+                      <span className="truncate">
+                        {isKn ? "ಅಂಗಡಿ" : "Shop"}: {formatMoney(summary.operating_expenses)}
                       </span>
                     </div>
                   </div>
 
-                  {/* Col 4: Net Profit */}
+                  {/* Col 3: Net Profit */}
                   <div
                     className="px-5 sm:px-6 py-4 flex flex-col justify-between"
                     title="Final money earned after deducting item costs and all shop expenses."
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.11em] text-[#A1AEBB] whitespace-nowrap">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#A1AEBB] whitespace-nowrap">
                         {isKn ? "ನಿವ್ವಳ ಲಾಭ" : "Net Profit"}
                       </span>
                       <span
@@ -466,7 +452,7 @@ export const AnalyticsPage: React.FC = () => {
                         {operatingMarginPct.toFixed(1)}% {isKn ? "ನಿವ್ವಳ" : "net"}
                       </span>
                     </div>
-                    <div className="flex items-baseline justify-between gap-2 mt-2">
+                    <div className="flex items-baseline justify-between gap-2 mt-1.5">
                       <div
                         className={`text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums ${
                           summary.operating_profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
@@ -477,7 +463,7 @@ export const AnalyticsPage: React.FC = () => {
                       </div>
                       {renderDeltaBadge(intelligence?.operating_profit_delta)}
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
+                    <div className="mt-2 flex items-center justify-between text-[11px] text-[#A1AEBB] tabular-nums">
                       <span>
                         {isKn ? "ದಾಸ್ತಾನು ಮೌಲ್ಯ" : "Stock value"} {formatMoney(summary.inventory_valuation)}
                       </span>
@@ -603,10 +589,10 @@ export const AnalyticsPage: React.FC = () => {
                               >
                                 <div className="font-mono font-bold text-[#F8FAFC] border-b border-white/10 pb-1">
                                   {formatDateLocalized(d.date)} ({d.invoices}{" "}
-                                  {d.invoices === 1 ? "bill" : "bills"})
+                                  {isKn ? "ಬಿಲ್" : d.invoices === 1 ? "bill" : "bills"})
                                 </div>
                                 <div className="flex items-center justify-between gap-4 text-[#7DD3FC] tabular-nums">
-                                  <span>Net Revenue:</span>
+                                  <span>{isKn ? "ಮಾರಾಟ:" : "Sales:"}</span>
                                   <span className="font-mono font-bold">{formatMoney(d.sales)}</span>
                                 </div>
                                 <div
@@ -614,7 +600,7 @@ export const AnalyticsPage: React.FC = () => {
                                     d.profit >= 0 ? "text-[#6EE7B7]" : "text-[#FB7185]"
                                   }`}
                                 >
-                                  <span>Gross Profit:</span>
+                                  <span>{isKn ? "ಒಟ್ಟು ಲಾಭ:" : "Profit:"}</span>
                                   <span className="font-mono font-bold">{formatMoney(d.profit)}</span>
                                 </div>
                               </div>
@@ -782,11 +768,11 @@ export const AnalyticsPage: React.FC = () => {
                       <table className="w-full text-left text-xs">
                       <thead className="bg-[#080B10]/35 border-y border-white/[0.08] text-[10.5px] text-[#A1AEBB] font-semibold uppercase tracking-[0.08em]">
                         <tr>
-                          <th className="py-2.5 px-3">Product</th>
-                          <th className="py-2.5 px-2.5 text-right">Units</th>
-                          <th className="py-2.5 px-2.5 text-right">Revenue</th>
-                          <th className="py-2.5 px-2.5 text-right">Profit</th>
-                          <th className="py-2.5 px-3 text-right">Margin</th>
+                          <th className="py-2.5 px-3">{isKn ? "ವಸ್ತು" : "Product"}</th>
+                          <th className="py-2.5 px-2.5 text-right">{isKn ? "ಘಟಕ" : "Units"}</th>
+                          <th className="py-2.5 px-2.5 text-right">{isKn ? "ಮಾರಾಟ" : "Sales"}</th>
+                          <th className="py-2.5 px-2.5 text-right">{isKn ? "ಲಾಭ" : "Profit"}</th>
+                          <th className="py-2.5 px-3 text-right">{isKn ? "ಮಾರ್ಜಿನ್" : "Margin"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.06]">
@@ -926,29 +912,41 @@ export const AnalyticsPage: React.FC = () => {
                   />
                 )}
 
-                {/* Full Income Statement (P&L) */}
-                <div className="px-5 sm:px-7 py-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-white/[0.08]">
+                {/* Collapsible Full Income Statement (P&L) */}
+                <div className="px-5 sm:px-7 py-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowIncomeStatement((prev) => !prev)}
+                    className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left group"
+                  >
                     <div>
                       <h3 className="text-sm font-bold text-[#F8FAFC] tracking-tight flex items-center gap-2">
                         <Receipt className="w-4 h-4 text-[#6EE7B7]" />
                         <span>
-                          {isKn ? "ಲಾಭ ಮತ್ತು ನಷ್ಟದ ಪಟ್ಟಿ (Income Statement)" : "Income Statement (Profit & Loss)"}
+                          {isKn ? "ಪೂರ್ಣ ಲಾಭ-ನಷ್ಟದ ಪಟ್ಟಿ (Income Statement)" : "Full Income Statement (P&L)"}
                         </span>
                       </h3>
                       <p className="text-[11px] text-[#A1AEBB] mt-0.5">
                         {isKn
-                          ? "ಒಟ್ಟು ಮಾರಾಟದಿಂದ ನಿವ್ವಳ ಲಾಭದವರೆಗೆ ಹಂತ-ಹಂತದ ಲೆಕ್ಕ"
-                          : "Step-by-step breakdown from total billed sales to net profit"}
+                          ? "ಲೆಕ್ಕಪತ್ರ ಪರಿಶೀಲನೆಗಾಗಿ ಹಂತ-ಹಂತದ ಲಾಭ ಮತ್ತು ನಷ್ಟದ ವಿವರ"
+                          : "Line-by-line accounting statement from billed sales to net profit"}
                       </p>
                     </div>
 
-                    <span className="self-start sm:self-auto text-[11px] font-mono px-2.5 py-1 rounded-lg bg-[#080B10]/60 border border-white/[0.1] text-[#A1AEBB] tabular-nums">
-                      {summary.total_invoices_count} {isKn ? "ಬಿಲ್‌ಗಳು" : summary.total_invoices_count === 1 ? "Bill" : "Bills"} · {isKn ? "ಮಾರ್ಜಿನ್" : "Margin"} {summary.gross_margin_percent.toFixed(1)}%
-                    </span>
-                  </div>
+                    <div className="flex items-center gap-2.5 self-start sm:self-auto">
+                      <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-[#080B10]/60 border border-white/[0.1] text-[#A1AEBB] tabular-nums">
+                        {summary.total_invoices_count} {isKn ? "ಬಿಲ್‌ಗಳು" : summary.total_invoices_count === 1 ? "Bill" : "Bills"} · {isKn ? "ಮಾರ್ಜಿನ್" : "Margin"} {summary.gross_margin_percent.toFixed(1)}%
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#A1AEBB] group-hover:text-[#F8FAFC] transition-transform ${
+                          showIncomeStatement ? "rotate-180" : ""
+                        }`}
+                      />
+                    </div>
+                  </button>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] pt-4 text-xs">
+                  {showIncomeStatement && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] pt-4 mt-4 border-t border-white/[0.08] text-xs">
                     {/* Left Column: Total Billed Sales -> Gross Profit */}
                     <div className="pb-5 lg:pb-0 lg:pr-8 space-y-2.5">
                       <div className="flex items-center justify-between py-1">
@@ -1109,6 +1107,7 @@ export const AnalyticsPage: React.FC = () => {
                       </div>
                     </div>
                   </div>
+                  )}
                 </div>
               </>
             )}
@@ -1124,8 +1123,8 @@ export const AnalyticsPage: React.FC = () => {
               ) : (
                 <div className="py-12 px-6 text-center text-xs text-[#A1AEBB]">
                   {isKn
-                    ? "ಈ ಅವಧಿಗೆ ವಸ್ತುಗಳ ಲಾಭದ (GMROI) ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲ."
-                    : "Product Profit (GMROI) data is not available for this period yet."}
+                    ? "ಈ ಅವಧಿಗೆ ವಸ್ತುಗಳ ಲಾಭದ ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲ."
+                    : "Product profit data is not available for this period yet."}
                 </div>
               )
             )}
